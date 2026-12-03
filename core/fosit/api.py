@@ -207,7 +207,8 @@ def find_designs(config: dict, progress=None) -> dict:
         not_eligible={g for g, a in attrs.items() if not a.get("treatment_eligible", True)},
         population=pop,
     )
-    found = selection.MarketSelector(panel, sel_cfg).run(progress)
+    selector = selection.MarketSelector(panel, sel_cfg)
+    found = selector.run(progress)
     designs = found["designs"]
     perms = conformal.Permutations(config.get("permutations", "moving_block"), seed=int(config.get("seed", 0)))
     cooldown = int(config.get("cooldown_days", 7))
@@ -237,7 +238,15 @@ def find_designs(config: dict, progress=None) -> dict:
         return (1 if flagged else 0, worst, max(d.fit))
 
     designs.sort(key=rank_key)
-    return _clean({"designs": [d.to_dict() for d in designs], "funnel": found["funnel"],
+    too_large = None
+    if not holdout:         # geo cells: the markets that never get the test ads (§9.2). In a holdout every large market has the ads.
+        from . import explain
+        too_large = selector.too_large()
+        names = {g: a.get("geo_name") or g for g, a in attrs.items()}
+        for m in too_large["markets"]:
+            m["name"] = names.get(m["geo_id"], m["geo_id"])
+        too_large["note"] = explain.too_large_note(too_large, names)
+    return _clean({"designs": [d.to_dict() for d in designs], "funnel": found["funnel"], "too_large": too_large,
                    "best_failing": [d.to_dict() for d in found["best_failing"]], "fit_period": fit_period,
                    "settings": {"selection": {k: v for k, v in vars(sel_cfg).items()
                                               if k not in ("excluded", "not_eligible", "population")},

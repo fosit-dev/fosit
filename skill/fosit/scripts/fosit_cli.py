@@ -309,6 +309,8 @@ def cmd_plan(a) -> None:
              f"Searched {found['funnel'].get('generated')} random candidates → {found['funnel'].get('passed_share_and_balance')} fair → "
              f"{found['funnel'].get('passed_fit')} fit well"
              f"{' (fit judged on weekly totals: sales are small enough that day-to-day chance would swamp a daily score)' if found.get('fit_period') == 'week' else ''}. Budget {money(a.budget, a.currency)} ({', '.join(f'{l} {money(b, a.currency)}' for l, b in zip(cfg['_labels'], cfg['budgets']))}).", ""]
+    if found["designs"] and (found.get("too_large") or {}).get("note"):
+        lines += [found["too_large"]["note"], ""]
     if not found["designs"]:
         best = found["best_failing"][0]["fit"] if found["best_failing"] else None
         short = s["days"] < 84      # only ask for more history when there is little: 12+ weeks is plenty
@@ -448,6 +450,7 @@ def build_commitment(work: dict, d: dict, a) -> tuple[dict, dict]:
     appendix = {"note": "Design diagnostics. Not part of the fingerprint; safe to delete before sharing.",
                 "design": {"fit": d["fit"], "pre_fit": d.get("pre_fit"), "shares": d["shares"], "balance": d["balance"],
                            "balance_score": d["balance_score"], "share_in_test": d["share_in_test"],
+                           **({"too_large": work["result"]["too_large"]} if (work["result"].get("too_large") or {}).get("markets") else {}),
                            **({"holdout_share": d["control_share"]} if holdout else {})},
                 "mde": [{"label": cells[k]["label"], "test_days": days, "mde": mde[order.index(k)],
                          "mde_range": (curves[order.index(k)] or {}).get("mde_range"),

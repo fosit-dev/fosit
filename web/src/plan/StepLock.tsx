@@ -92,6 +92,7 @@ export function StepLock({ s, set, onRead }: Props) {
       const appendix = {
         note: "Design diagnostics. Not part of the fingerprint; safe to delete before sharing.",
         design: { fit: d.fit, shares: d.shares, balance: d.balance, balance_score: d.balance_score, share_in_test: d.share_in_test,
+          ...(s.result!.too_large?.markets.length ? { too_large: s.result!.too_large } : {}),
           ...(holdout ? { holdout_share: d.control_share } : {}) },
         mde: commitment.cells.map((cell, k) => {
           const cv = curveFor(d, setFor(k), s.duration);

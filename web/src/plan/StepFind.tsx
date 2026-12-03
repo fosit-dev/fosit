@@ -348,6 +348,7 @@ export function StepFind({ s, set, run, cancel, running, progress, error }: Prop
       {r && !running && (
         <div style={{ marginTop: 16 }}>
           {level !== "brief" && <Funnel r={r} days={s.duration} plannedPre={preDays(s)} holdout={holdout} full={level === "full"} />}
+          {r.too_large?.note && r.designs.length > 0 && <p className="callout small">{r.too_large.note}</p>}
           {r.designs.length === 0 ? (
             <div className="callout err">
               <strong>No design passed all the checks.</strong>{" "}

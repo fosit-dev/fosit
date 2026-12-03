@@ -255,6 +255,22 @@ class ComparisonAnswers(unittest.TestCase):
         r["head_to_head"] = [{"kpi": "orders"}, {"kpi": "orders"}]      # three or more cells: no single answer, so a note carries it
         self.assertIn("ran in different markets", " ".join(explain.summary(r, plan["commitment"])["notes"]))
 
+    def test_three_or_more_vendors_get_the_luck_note(self):
+        """METHODOLOGY §8: FOSIT does not adjust for the number of cells, so it says what that means."""
+        plan, sales, spend = example("vendor_split")
+        r = read(plan, sales, spend)
+        self.assertNotIn("By luck alone", json.dumps(r["summary"]))           # two vendors: no note
+        r["cells"] = r["cells"] + [dict(r["cells"][0], id="cell_3", label="Vendor C")]
+        r["head_to_head"] = [{"kpi": "orders"}] * 3
+        notes = explain.summary(r, plan["commitment"])["notes"]
+        note = next(n for n in notes if "By luck alone" in n)
+        self.assertIn("3 vendors", note)
+        self.assertIn("up to 15%", note)
+        self.assertIn("Each of the 3 comparisons", note)
+        short(self, *notes)
+        r["interim"] = True                                                    # an early read has no verdicts to warn about
+        self.assertNotIn("By luck alone", json.dumps(explain.summary(r, plan["commitment"])["notes"]))
+
     def test_an_early_read_decides_nothing(self):
         plan, sales, spend = example("vendor_split")
         r = read(plan, sales, spend)

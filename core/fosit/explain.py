@@ -255,6 +255,36 @@ def _h2h_answer(h: dict, r: dict, c: dict) -> dict:
             "detail": "Their ranges overlap. Do not pick a vendor on this result alone.", "winner": None}
 
 
+def too_large_note(too_large: dict | None, names: dict | None = None) -> str | None:
+    """§9.2, §15: the markets that a geo-cells test never gives the ads to, in plain words. One sentence per idea."""
+    markets = (too_large or {}).get("markets") or []
+    if not markets:
+        return None
+    names = names or {}
+    who = [names.get(m["geo_id"], m["geo_id"]) for m in markets]
+    limit = f"{too_large['limit']:.1%}".replace(".0%", "%")
+    if len(who) == 1:
+        return (f"{who[0]} never gets the test ads. It has {markets[0]['share']:.0%} of your sales, "
+                f"and one market in a test group can have {limit} at most. The result does not show how the ads work there.")
+    shown = who if len(who) <= 4 else who[:3] + [f"{len(who) - 3} more"]
+    listed = ", ".join(shown[:-1]) + " and " + shown[-1]
+    return (f"{listed} never get the test ads. Each has more than {limit} of your sales, the most for one market in a test group. "
+            f"Together they have {too_large['share']:.0%} of your sales. The result does not show how the ads work there.")
+
+
+def many_cells_note(r: dict) -> str | None:
+    """§8: with three or more cells, luck has more chances to give one "positive". FOSIT states it and does not adjust."""
+    n = len(r["cells"])
+    if n < 3 or r.get("interim"):
+        return None
+    one = (1 - r["decision_level"]) / 2
+    pairs = n * (n - 1) // 2
+    return (f"This test has {n} vendors. By luck alone, each has about a {one:.0%} chance to read positive, "
+            f"so the chance that at least one does is up to {min(1.0, n * one):.0%}. "
+            f"Each of the {pairs} comparisons between two vendors has about a {2 * one:.0%} chance to show a difference by luck. "
+            "FOSIT does not adjust the ranges for this.")
+
+
 def summary(r: dict, c: dict) -> dict:
     """The answer first: one headline, one detail and one action per cell, plus the vendor comparison."""
     out = {"cells": [_cell_answer(cell, r, c) for cell in r["cells"]], "head_to_head": None, "notes": []}
@@ -275,6 +305,8 @@ def summary(r: dict, c: dict) -> dict:
         out["head_to_head"]["caveat"] = MARKETS_NOTE
     elif r.get("head_to_head"):             # three or more cells: no single comparison answer, so it goes with the notes
         out["notes"].append(MARKETS_NOTE)
+    if many_cells_note(r):
+        out["notes"].append(many_cells_note(r))
     if fade_note(c):
         out["notes"].append(fade_note(c))
     return out
@@ -410,6 +442,11 @@ def _base(c: dict, kind: str, level: str, names: dict | None) -> dict:
             "fade_note": fade_note(c)}
 
 
+def too_large_from(appendix: dict | None, names: dict | None) -> str | None:
+    t = ((appendix or {}).get("design") or {}).get("too_large")
+    return too_large_note(t, {**{m["geo_id"]: m["name"] for m in (t or {}).get("markets", []) if m.get("name")}, **(names or {})})
+
+
 def plan_payload(plan: dict, names: dict | None = None, read_url: str | None = None, level: str = "guided") -> dict:
     c = plan["commitment"]
     appendix = plan.get("appendix")
@@ -417,7 +454,7 @@ def plan_payload(plan: dict, names: dict | None = None, read_url: str | None = N
     p.update({"fingerprint": plan["hash"]["value"], "one_line": one_line(c, appendix), "groups": groups(c, appendix, names),
               "schedule": schedule_rows(c), "block_days": c.get("design", {}).get("block_days"),
               "washout_days": c.get("design", {}).get("washout_days"), "checklist": checklist(c),
-              "sensitivity": sensitivity(c, appendix), "read_url": read_url or "",
+              "sensitivity": sensitivity(c, appendix), "read_url": read_url or "", "too_large_note": too_large_from(appendix, names),
               "decision": c["decision"], "method": c["method"], "thresholds": c["thresholds"],
               "ads_before": c.get("design", {}).get("ads_before_test"), "excluded": len(c["excluded"]["geo_ids"]),
               "engine": c["tool"].get("core_sha256", "")})
@@ -444,6 +481,7 @@ def results_payload(plan: dict, result: dict, names: dict | None = None, checks:
                       "series": m["series"]})
     p.update({"fingerprint": plan["hash"]["value"], "summary": summary(result, c),
               "groups": groups(c, plan.get("appendix"), names), "schedule": schedule_rows(c),
+              "too_large_note": too_large_from(plan.get("appendix"), names),
               "block_days": c.get("design", {}).get("block_days"), "washout_days": c.get("design", {}).get("washout_days"),
               "interim": result["interim"], "window": result["window"], "decision_level": result["decision_level"],
               "levels": result["levels"], "cells": cells, "head_to_head": result["head_to_head"],

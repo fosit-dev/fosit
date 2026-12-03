@@ -356,6 +356,8 @@ python validation/early_read_study.py --seeds 200 --workers 6        # about 10 
 
 **Multiplicity:** the plan names one **primary** metric (default: head-to-head Δ iCPA on orders, or Δ iROAS if revenue is primary). Everything else is labelled *secondary*. We don't adjust secondary intervals, and we say so.
 
+**Three or more cells.** Each cell's verdict uses its own 90% range, so with no effect each cell has about a 5% chance to read "positive", and each pair of cells about a 10% chance to read "distinguishable". With $K$ cells the chance that at least one cell reads "positive" by luck is at most $K \times 5\%$ (15% for three), and there are $K(K-1)/2$ comparisons. FOSIT does not adjust the ranges for this (no Bonferroni or Holm step): every read with three or more cells says so in a note, with these numbers, and the reader should ask more of a single "positive" among many cells. An adjusted rule would have to be locked in the plan; it is an open decision.
+
 ---
 
 ## 9. Market selection (Plan)
@@ -374,6 +376,8 @@ KPI history, number of cells $K$ (default 2), excluded geos, per-cell share-of-n
 4. Repeat with a seeded RNG (default 2,000 candidates). The seed is locked in the plan, so anyone can regenerate the same candidates.
 
 Randomizing within strata gives balance by construction and means **no one hand-picked the markets.** It also limits overfitting to noise in the pre-period.
+
+**Markets that are too large for a cell.** "Eligible" in step 2 leaves out any market with more than $s_{\max}/2$ of the KPI (7.5% with the default $s_{\max}$ = 15%), so that no single market dominates a cell. Such a market is never in a cell: in a geo-cells test it is always a control market, and the result holds no evidence of how the ads work there (§15, external validity). On the app's sample data that is New York among the metro areas (14% of sales), and Florida and California among the states (27% together). The search returns these markets (`too_large`: the limit, each market's share and their total), and the planner, the skill's design list, the plan page and the report page name them. A plan keeps the list in its appendix. In a national holdout the same rule keeps large markets out of the holdout, which is the intent there.
 
 ### 9.3 Scoring
 
@@ -700,7 +704,7 @@ The shipped example `examples/crossover_small` (about 100 orders a day, lift 1.5
 
 - **Markets aren't vendors:** head-to-head differences include market differences (§7.3).
 - **Spillover:** people who live in one CBSA and shop or watch TV in another blur the line between treatment and control. This usually biases lift toward zero. Not modelled in v1.
-- **External validity:** results apply to the tested markets. Scaling to national assumes those markets are representative, which balance checks support but can't prove.
+- **External validity:** results apply to the tested markets. Scaling to national assumes those markets are representative, which balance checks support but can't prove. In a geo-cells test the largest markets are never tested (§9.2): the plan and the report name them.
 - **Linear budget response:** power-by-budget curves assume no saturation (§10.2).
 - **Lift % uncertainty:** treats the counterfactual total as fixed (§6).
 - **Short histories:** under 8 weeks of pre-period, fit and power estimates are unreliable. FOSIT warns but doesn't block.

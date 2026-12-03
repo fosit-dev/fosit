@@ -424,10 +424,11 @@ function anatomy(title) {
     b.addEventListener("click", () => b.setAttribute("aria-expanded", String(b.getAttribute("aria-expanded") !== "true")));
     return b;
   }));
-  const body = [shareBar(), D.design === "crossover" && D.schedule && D.schedule.length ? blockStrip() : null, grid,
+  const large = () => D.too_large_note ? el("p", { class: "tiny" }, D.too_large_note) : null;      // METHODOLOGY §9.2, §15
+  const body = [shareBar(), large(), D.design === "crossover" && D.schedule && D.schedule.length ? blockStrip() : null, grid,
     el("p", { class: "tiny" }, "Select a step to read more.")];
   const sec = card(title || "How this test works", null, ...body);
-  const brief = el("section", { class: "card b" }, el("details", {}, el("summary", {}, title || "How this test works"), ...[shareBar(), anatomyCopy()]));
+  const brief = el("section", { class: "card b" }, el("details", {}, el("summary", {}, title || "How this test works"), ...[shareBar(), large(), anatomyCopy()]));
   sec.classList.add("g");
   return [brief, sec];
 }

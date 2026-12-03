@@ -115,6 +115,7 @@ class MarketSelector:
         self.revenue = panel.kpis["revenue"][:, self.cols] if "revenue" in panel.kpis and cfg.kpi == "orders" else None
         self.orders = panel.kpis["orders"][:, self.cols] if "orders" in panel.kpis else None
         eligible = usable & nonzero & np.array([g not in cfg.not_eligible for g in panel.geos])
+        self.too_large_rows = np.nonzero(eligible & (self.share > cfg.share_max / 2))[0]
         eligible &= self.share <= cfg.share_max / 2      # no single market may dominate a cell
         self.eligible = np.nonzero(eligible)[0]
         self.pop = None
@@ -266,6 +267,13 @@ class MarketSelector:
             r = (y1 - fit.counterfactual)[n_fit:] if h else (y1 - fit.counterfactual)
             out.append(fit_error(r, float(y1[:n_fit].mean()), self.cfg.fit_period))
         return out
+
+    def too_large(self) -> dict:
+        """Markets that no cell can hold: each sells more than half of the largest cell allowed (§9.2). In a geo-cells test
+        they are always control markets, so the result does not include how the ads work there (§15)."""
+        rows = self.too_large_rows[np.argsort(-self.share[self.too_large_rows], kind="stable")]
+        return {"limit": self.cfg.share_max / 2, "share": float(self.share[rows].sum()),
+                "markets": [{"geo_id": str(self.geos[i]), "share": float(self.share[i])} for i in rows]}
 
     def run(self, progress=None) -> dict:
         """Search, gate and score. Returns the shortlist plus counts for the funnel shown in the UI."""

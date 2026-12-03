@@ -41,6 +41,8 @@ export type FindResult = {
   designs: DesignResult[];
   fit_period?: "day" | "week";      // how the search judged twin fit (§9.3)
   funnel: Record<string, number>;
+  /** Geo cells: markets that are too large for any test group, so they never get the test ads (METHODOLOGY §9.2). */
+  too_large?: { limit: number; share: number; markets: { geo_id: string; name?: string; share: number }[]; note: string | null } | null;
   best_failing: DesignResult[];
   settings: { selection: Record<string, unknown>; power: Record<string, unknown> };
 };
