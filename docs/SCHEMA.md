@@ -42,7 +42,7 @@ Rules:
 | `geo_id` not found in the geo unit's list | ⚠️ (rows excluded, listed) |
 | Negative `revenue` | ⚠️ |
 | `orders` not a whole number | ⚠️ (allowed, e.g. modelled conversions) |
-| Read only: data ends before `cooldown_end` | ⚠️ → report marked **INTERIM** |
+| Read only: data ends more than 2 days before `cooldown_end` | ⚠️ → **early read**: numbers shown, no verdict (METHODOLOGY §8, §11.1) |
 
 ## 2. Order-level export helper: `orders_export.csv`
 

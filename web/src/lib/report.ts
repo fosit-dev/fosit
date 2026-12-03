@@ -58,7 +58,7 @@ export function reportPdf({ plan, result: r, checks, mismatch, recomputed, shock
   w.y += 26;
   w.para(latin(c.test_name + (c.advertiser_label ? ` - ${c.advertiser_label}` : "")), { size: 13 });
   w.para(`Ads ${pretty(c.dates.test_start)} - ${pretty(c.dates.test_end)}, measured through ${pretty(r.window.end)}. Read ${pretty(new Date().toISOString().slice(0, 10))} with FOSIT.`, { size: 9, color: [90, 95, 110] });
-  if (r.interim) w.para(`Early read: the test ends on ${pretty(r.window.planned_end)}. The numbers can change.`, { bold: true, color: [138, 83, 0] });
+  if (r.interim) w.para(`Early read: the test ends on ${pretty(r.window.planned_end)}. The numbers can change, so there is no verdict yet.`, { bold: true, color: [138, 83, 0] });
 
   if (r.summary) {   // the answer first, in plain words (core/fosit/explain.py)
     w.heading("The answer");

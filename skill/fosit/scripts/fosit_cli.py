@@ -627,7 +627,7 @@ def cmd_read(a) -> None:
 
     lines = [f"# Results: {c['test_name']}", ""]
     if r["interim"]:
-        lines += [f"**Early read.** The test ends on {r['window']['planned_end']}. The numbers can change.", ""]
+        lines += [f"**Early read.** The test ends on {r['window']['planned_end']}. The numbers can change, so there is no verdict yet.", ""]
     plan_ok = not any(s_ == "FAIL" and t == "Plan match" for s_, t, _ in checks)
     if not plan_ok:
         lines += ["**NOT THE PRE-REGISTERED ANALYSIS.** The plan does not match the fingerprint from before the test.", ""]
@@ -652,7 +652,8 @@ def cmd_read(a) -> None:
             lines.append(f"**Head-to-head in numbers:** {label} ({hh['a_label']} minus {hh['b_label']}): "
                          f"{est} ({pct(r['decision_level'], 0)} range: "
                          f"{rng(m['intervals'].get(lv), lambda x: f'{x:,.2f}')}). "
-                         f"{'Distinguishable from zero' if m['distinguishable'] else 'Not distinguishable on this evidence'}.")
+                         + ("Too early to compare: this is an early read." if r["interim"] else
+                            f"{'Distinguishable from zero' if m['distinguishable'] else 'Not distinguishable on this evidence'}."))
     lines += ["", "## Honesty checks", "", "| | Check | Detail |", "|---|---|---|"]
     lines += [f"| {s} | {t} | {d} |" for s, t, d in checks]
     lines += ["", "## Per cell", ""]

@@ -712,7 +712,7 @@ function numbersCard() {
         el("td", {}, { delta_icpa: "Difference in cost per extra order", ratio_icpa: "Ratio of cost per extra order", delta_iroas: "Difference in return per 1 spent", delta_incremental_per_1000: "Difference in extra sales per 1,000 spent", delta_incremental: "Difference in extra sales" }[name] || name),
         el("td", {}, fin(m.estimate) ? num(m.estimate, 2) : "–"),
         ...levels.map((l) => el("td", {}, m.intervals[l] ? span(m.intervals[l], (x) => num(x, 2)) : "not defined")),
-        el("td", {}, m.distinguishable == null ? "–" : m.distinguishable ? "Yes" : "No"))))))));
+        el("td", {}, m.distinguishable == null ? (D.interim ? "too early" : "–") : m.distinguishable ? "Yes" : "No"))))))));
   const w = D.window || {};
   const method = D.design === "crossover"
     ? `Two halves took turns with the ads on a random schedule. FOSIT compared log sales by half and by block, after each block's washout. A randomization test against every balanced schedule (${num((D.permutations || {}).n)}) gives the ranges. The test is exact only for "no effect at all". The ranges assume that the ads' effect is gone after the washout (half-life about ${D.fade_half_life || 3} days); a longer effect moves them down.`

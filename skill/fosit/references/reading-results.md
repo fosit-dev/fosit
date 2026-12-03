@@ -15,7 +15,7 @@ Start with the answer. `report.md` begins with "The answer": one headline, one d
 
 A **positive** verdict means that the ads caused extra orders. It does not mean that they paid for themselves, so never say "works" for it. Give the cost per extra order and, when the report has it, the extra revenue for each 1 of spend, and let the reader compare with their margin.
 
-On an **early read**, give the numbers but no decision and no winner, and say when the test ends.
+On an **early read**, FOSIT gives no verdict: every vendor reads "too early to tell" and no comparison is called. Give the numbers so far, no decision and no winner, and say when the test ends. Do not read a verdict into the numbers yourself: taking the first "positive" from several looks about doubles the false alarms (METHODOLOGY §8).
 
 Always give the range with the number. The point estimate alone overstates certainty.
 
@@ -35,7 +35,7 @@ Always give the range with the number. The point estimate alone overstates certa
 | **Pre-period fit** | The twin didn't track the markets well before the test; affected cells are inconclusive by rule. |
 | **Geo leakage** | Ads ran outside assigned markets (>5% of impressions): lift is biased toward zero, comparisons blurred. Name the vendor. |
 | **Spend balance** | Actual split or delivery differed from plan; iCPA/iROAS use actual spend so they stay right, but sensitivity was lower than planned. |
-| **Timing** | An early read: the data or the calendar ends more than 2 days before the planned end, so the numbers can change. Data that ends 1–2 days early is normal (exports lag) and FOSIT reads it as final: do not ask for a new file. |
+| **Timing** | An early read: the data or the calendar ends more than 2 days before the planned end, so the numbers can change and FOSIT gives no verdict yet. Data that ends 1–2 days early is normal (exports lag) and FOSIT reads it as final: do not ask for a new file. |
 | **History** | The sales file starts after the plan's history start, but at least 8 weeks remain, so FOSIT used what it has. Nothing to do. |
 | **Worthwhile effect** | The plan locked a target, and the read has no spend to apply it. FOSIT uses no other threshold, so a range that includes zero is inconclusive. Ask for the spend file and read again; do not judge the result by another number yourself. |
 | **Other changes** | A promotion, price change, stock-out or other channel differed across markets: the ad effect is mixed with it. Never mark this as passed unless the person confirmed it. |

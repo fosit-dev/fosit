@@ -52,7 +52,7 @@ export function cellSentence(cell: CellResult, r: ReadResult, currency: string):
   const range = rangeText(m.intervals[k].incremental, (x) => fmtUnit(r.primary_kpi, x, currency));
   const where = r.design === "national_holdout" ? ` in its ${num(cell.n_geos)} markets`
     : r.design === "crossover" ? " while each half had the ads" : "";
-  let s = `${cell.label} drove ${inc} ${unit}${where} (${lp} range: ${range})`;
+  let s = `${r.interim ? "So far, " : ""}${cell.label} drove ${inc} ${unit}${where} (${lp} range: ${range})`;
   if (r.primary_kpi === "orders" && m.spend) {
     const t = icpaText(m, k, currency);
     s += t.value.startsWith("at least") || t.value === "not defined" ? `; iCPA ${t.value} (${t.range})` : ` at an iCPA of ${t.value} (range ${t.range})`;

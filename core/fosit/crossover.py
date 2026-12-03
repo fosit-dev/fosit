@@ -439,7 +439,7 @@ def leakage(spend, half_a: set, half_b: set, schedule: str, test_start: str, blo
 
 def run_read_crossover(panel: Panel, c: dict, spend, today: str, plan_hash: str = "") -> dict:
     """The Read module for a crossover plan: same result shape as a geo read (one cell, no head-to-head)."""
-    from .read import (MIN_PRE_DAYS, _clean, basis_check, business_metrics, history_check, history_start, is_interim,
+    from .read import (MIN_PRE_DAYS, _clean, basis_check, business_metrics, early, history_check, history_start, is_interim,
                        meaningful_effect, results_csv, target_unused, verdict)
 
     d = c["dates"]
@@ -499,13 +499,14 @@ def run_read_crossover(panel: Panel, c: dict, spend, today: str, plan_hash: str 
                                                       pest.counterfactual_total)
     # The randomization test is exact: noisy halves only widen it, so the fit never blocks a verdict.
     v, why = verdict(pest, decision_level, meaningful, True, target_unused(dec, basis_kind))
+    v, why, provisional = early(v, why, interim, d["test_end"])
     leak = leakage(spend, set(half_a), set(half_b), design["schedule"], d["test_start"], int(design["block_days"])) if spend else None
     cells_out = [{"id": cell["id"], "label": cell["label"], "budget": float(cell["budget"]), "spend": spend_total,
                   "n_geos": len(half_a) + len(half_b), "kpis": kpi_out, "verdict": v, "verdict_reason": why,
                   "meaningful_effect": meaningful, "meaningful_basis": basis, "meaningful_basis_kind": basis_kind,
                   "fit_checks": [{"kpi": k, "nrmse": e.pre_noise, "limit": kpi_out[k]["pre_fit_limit"], "ok": kpi_out[k]["pre_fit_ok"],
                                   "period": "block"} for k, e in ests.items()],
-                  "leakage": leak}]
+                  "leakage": leak, **provisional}]
     checks = _checks(c, cells_out, spend, interim, end, pest, thresholds, late_days)
     hist = history_check(d, pre_start, pre_missing)
     if hist:
@@ -513,7 +514,7 @@ def run_read_crossover(panel: Panel, c: dict, spend, today: str, plan_hash: str 
     basis_row = basis_check(dec, cells_out)
     if basis_row:
         checks.append(basis_row)
-    result = {"ok": True, "interim": interim, "design": "crossover",
+    result = {"ok": True, "interim": interim, "read_on": today, "design": "crossover",
               "window": {"pre_start": pre_start.strftime("%Y-%m-%d"), "pre_end": d["pre_end"], "start": d["test_start"],
                          "end": end.strftime("%Y-%m-%d"), "planned_end": d["test_end"], "days": pest.test_days,
                          "test_days": pest.test_days},

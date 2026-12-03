@@ -91,6 +91,12 @@ def fade_note(c: dict) -> str | None:
 TARGET_KINDS = ("target_icpa", "breakeven_iroas")
 
 
+def early_reason(planned_end: str) -> str:
+    """§8: why an early read has no verdict."""
+    return (f"This is an early read: the plan ends on {planned_end}. FOSIT gives a verdict when the data covers the plan. "
+            "A look before the end finds an effect by chance more often.")
+
+
 def basis_kind(cell: dict) -> str | None:
     """What a cell's result was compared with: a money target the plan locked, or only the planned sensitivity (§8).
 
@@ -115,6 +121,9 @@ def _cell_answer(cell: dict, r: dict, c: dict) -> dict:
     v = cell["verdict"]
     detail = [f"The {lp} range is {span(iv['incremental'], lambda x: amount(kpi, x, cur))}."]
     action = ""
+    if r.get("interim"):        # §8: an early read has no verdict. `summary` adds the date and the only action: wait.
+        return {"id": cell["id"], "label": label, "verdict": "inconclusive", "headline": f"{label}: it is too early to tell.",
+                "detail": f"So far, the {lp} range is {span(iv['incremental'], lambda x: amount(kpi, x, cur))}.", "action": ""}
     if v == "positive":
         headline = f"{label} caused about {extra(kpi, m['incremental'], cur)}."
         if kpi == "orders" and m.get("icpa"):
@@ -422,7 +431,9 @@ def results_payload(plan: dict, result: dict, names: dict | None = None, checks:
     cells = []
     for cell in result["cells"]:
         m = cell["kpis"][result["primary_kpi"]]
-        cells.append({"id": cell["id"], "label": cell["label"], "verdict": cell["verdict"], "reason": cell["verdict_reason"],
+        early = result["interim"] and "provisional_verdict" not in cell      # an early read made before early reads lost their verdict
+        cells.append({"id": cell["id"], "label": cell["label"], "verdict": "inconclusive" if early else cell["verdict"],
+                      "reason": early_reason(result["window"]["planned_end"]) if early else cell["verdict_reason"],
                       "n": cell["n_geos"], "spend": cell.get("spend"), "budget": cell["budget"],
                       "meaningful": cell.get("meaningful_effect"), "basis": basis_kind(cell), "kpis": {
                           k: {kk: v[kk] for kk in ("incremental", "lift", "icpa", "iroas", "per_1000", "p_value", "observed",

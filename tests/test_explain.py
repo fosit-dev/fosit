@@ -266,6 +266,50 @@ class ComparisonAnswers(unittest.TestCase):
         self.assertIsNone(s["head_to_head"]["winner"])
         self.assertIn("too early to compare", s["head_to_head"]["headline"])
 
+    def test_an_early_read_has_no_verdict(self):
+        """METHODOLOGY §8: before the plan's end every cell is inconclusive and no comparison is called; the verdict on the
+        days so far stays in the result as `provisional_verdict`, and no screen shows it."""
+        plan, sales, spend = example("vendor_split")                    # the cooldown ends 2026-10-11
+        final = read(plan, sales, spend)
+        self.assertEqual([c["verdict"] for c in final["cells"]], ["positive", "no_detectable_lift"])
+        self.assertNotIn("provisional_verdict", final["cells"][0])
+        r = read(plan, sales, spend, today="2026-10-01", keep=lambda d: d <= "2026-09-30")
+        self.assertTrue(r["interim"])
+        self.assertEqual(r["read_on"], "2026-10-01")
+        timing = next(c for c in r["checks"] if c["id"] == "timing")
+        self.assertEqual((timing["status"], timing["blocking"]), ("warn", True))
+        for cell in r["cells"]:
+            self.assertEqual(cell["verdict"], "inconclusive")
+            self.assertIn("early read", cell["verdict_reason"])
+            self.assertIn(cell["provisional_verdict"], ("positive", "negative", "no_detectable_lift", "inconclusive"))
+            self.assertTrue(cell["provisional_reason"])
+        self.assertEqual(r["cells"][0]["provisional_verdict"], "positive")       # the days so far already show Vendor A's lift
+        for h in r["head_to_head"]:
+            for m in h["metrics"].values():
+                self.assertIsNone(m["distinguishable"])
+                self.assertIn("provisional_distinguishable", m)
+                self.assertIn("Early read", m["note"])
+        for a in r["summary"]["cells"]:
+            self.assertEqual(a["verdict"], "inconclusive")
+            self.assertIn("too early to tell", a["headline"])
+            self.assertTrue(a["action"].startswith("Do not decide yet."), a["action"])
+        page = api.results_html(plan, r)
+        self.assertNotIn("provisional_verdict", page)
+        self.assertIn("too early", page)
+        csv = r["csv"]
+        self.assertIn("early read: no verdict", csv)
+        self.assertNotIn(",positive,", csv)
+        self.assertNotIn(",distinguishable,", csv)
+
+    def test_an_early_read_from_an_older_build_shows_no_verdict(self):
+        plan, sales, spend = example("vendor_split")
+        r = read(plan, sales, spend)
+        r["interim"] = True                                             # as an older build wrote it: the full verdict on an early read
+        self.assertEqual(r["cells"][0]["verdict"], "positive")
+        page = api.results_html(plan, r)
+        self.assertIn("This is an early read", page)
+        self.assertNotIn(r["cells"][0]["verdict_reason"], page)
+
     def test_an_old_results_file_gets_todays_wording(self):
         plan, sales, spend = example("null_effect")
         r = read(plan, sales, spend)

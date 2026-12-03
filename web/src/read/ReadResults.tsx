@@ -99,7 +99,7 @@ export function ReadResults({ r, plan, names }: Props) {
       {r.summary && <AnswerCard s={r.summary} r={r} />}
       {(!r.summary || level === "full") && <section className="card" aria-labelledby="bottom-line">
         <h2 id="bottom-line">{r.summary ? "In numbers" : "Bottom line"}<InfoTip term="verdict" /></h2>
-        {r.interim && !r.summary && <div className="callout warn"><strong>Early read.</strong> The test ends on {r.window.planned_end}. The numbers can change.</div>}
+        {r.interim && !r.summary && <div className="callout warn"><strong>Early read.</strong> The test ends on {r.window.planned_end}. The numbers can change, so there is no verdict yet.</div>}
         {r.cells.map((cell) => (
           <p key={cell.id}><VerdictBadge v={cell.verdict} /> {cellSentence(cell, r, currency)}</p>
         ))}
@@ -140,7 +140,7 @@ export function ReadResults({ r, plan, names }: Props) {
                     <td>{h2hLabel(name, h.kpi)}{name === "delta_incremental_per_1000" && <InfoTip term="perThousand" />}</td>
                     <td>{h2hValue(name, m.estimate, currency, h.kpi)}</td>
                     {r.levels.map((l) => <td key={l}>{m.intervals[String(l)] ? rangeText(m.intervals[String(l)]!, (x) => h2hValue(name, x, currency, h.kpi)) : "not defined"}</td>)}
-                    <td>{m.distinguishable == null ? <span className="small muted">{m.note ? "not defined" : "–"}</span> : m.distinguishable ? "Yes" : "No"}</td>
+                    <td>{m.distinguishable == null ? <span className="small muted">{r.interim ? "too early" : m.note ? "not defined" : "–"}</span> : m.distinguishable ? "Yes" : "No"}</td>
                   </tr>
                 ))}</tbody>
               </table></div>

@@ -336,7 +336,23 @@ Head-to-head verdict: "**{a} vs {b}: distinguishable**" if the Δ interval exclu
 
 *Why (decided 2026-12-03).* Until then the read used the planned MDE when the spend was missing, and did not say so. The planned MDE is a different threshold from the one the plan locked, and it can give a firmer verdict. Example: `examples/vendor_split` with a target iCPA of 60 locked. Vendor B's 90% range is −3,673 to 3,756 extra orders. With the spend file, $\delta^* = 200{,}000 / 60 = 3{,}333$ orders, below the top of the range, so the locked rule says "inconclusive". Without the spend file the old read compared with the planned MDE (5,445 orders) and said "no detectable lift": a firm "no" that the locked rule does not give. A verdict must not depend on which files were loaded, except to become less sure.
 
-**Early reads.** A read before the plan's end gets the normal verdict on the days it has (§11.1), but the answer in plain words gives no action other than "do not decide yet" and names no winner in a comparison. Repeated early looks raise the chance of a false "positive"; a rule for them is an open decision.
+**An early read gets no verdict.** A read before the plan's end (§11.1) is an **early read**, and the Timing check is blocking for it (§11): every cell is **inconclusive**, no comparison is called ("too early"), and the answer in plain words is "it is too early to tell … do not decide yet". The estimates and ranges for the days so far are shown, labelled as an early read. The verdict that those days alone would give is kept in the result as `provisional_verdict` (comparisons: `provisional_distinguishable`), with the date of the read (`read_on`), for the record and for the study below; no screen shows it. The read at the plan's end is not changed by earlier looks.
+
+*Why.* A locked plan has one read. Each extra look is one more chance for noise to give a "positive". `validation/early_read_study.py` plans 200 two-cell tests as the app does (250 metro areas, a 28-day test with a 7-day cooldown, 40 placebo cells; 147 could be sized, median planned MDE 17.5%) and reads each one at days 10, 14, 18, 21 and 28 and at the planned end, with the verdict rule applied to the days so far.
+
+| With no effect (294 cells; nominal 5%) | Cells called "positive" |
+|---|---|
+| The planned read alone | 4.4% ± 1.2 |
+| One early look (day 10, 14, 18, 21, 28) | 3.1%, 4.4%, 4.4%, 5.8%, 5.8% |
+| Any of the five early looks | 8.8% |
+| Any weekly look (days 14, 21, 28) or the planned read | 8.2% |
+| "Positive" at an early look, and not at the planned read | 4.8% |
+
+Each look on its own is calibrated. Taking the first "positive" from several looks is not: it about doubles the false positives. With a real lift equal to the planned MDE in one cell, 3.4% of those cells got "no detectable lift" at some early look, and 1.4% got it and then "positive" at the planned read. Early looks did not lack power on these panels (94 to 98% "positive" at that lift, against 89.8% at the planned read, whose last week is a cooldown that the study gives no lift), so the rule costs waiting time and nothing else. FOSIT has no rule for planned early looks at a stricter level (alpha spending); such a rule would have to be locked in the plan.
+
+```
+python validation/early_read_study.py --seeds 200 --workers 6        # about 10 minutes on 6 cores
+```
 
 **Multiplicity:** the plan names one **primary** metric (default: head-to-head Δ iCPA on orders, or Δ iROAS if revenue is primary). Everything else is labelled *secondary*. We don't adjust secondary intervals, and we say so.
 
@@ -433,7 +449,7 @@ The total is about (shortlisted designs × cells × durations × effects × wind
 | **Pre-period fit** | Each cell's pre-period nRMSE ≤ the plan's threshold | Above threshold | Cell verdict → **Inconclusive** |
 | **Geo leakage** | ≤ 5% of a cell's impressions outside its assigned geos | > 5%. Shown split into: in control geos, in another cell's geos, outside the study, unknown geo (`*`) | No (warn). Leakage into control biases lift **toward zero**. Leakage into another cell contaminates the comparison. Both are explained. |
 | **Spend balance** | Realized spend share within ±5 points of planned share, and each cell ≥ 90% of planned budget | Outside either bound | No (warn). iCPA/iROAS already use actual spend. |
-| **Early read** | The read misses at most 2 days of the planned window (data and read date), and every day with ads is in the data (§11.1) | Earlier | No. Report labelled **early read** and conformal windows truncated to available days. |
+| **Early read** (Timing) | The read misses at most 2 days of the planned window (data and read date), and every day with ads is in the data (§11.1) | Earlier | Every cell verdict → **Inconclusive**, and no comparison is called (§8). The numbers so far are shown, labelled **early read**, with conformal windows truncated to the available days. |
 | **History** | The sales file covers the plan's history period | The file starts late, but at least 8 weeks of the history remain (§11.1) | No (warn). The read uses the history the file has. |
 | **Worthwhile effect** | The plan locked a target iCPA or a break-even iROAS, and the read has each cell's spend to apply it (§8) | No spend for a cell | For that cell, a range that includes zero → **Inconclusive**. "Positive" and "negative" stand. |
 | **External shocks** | User confirms no other channel, promotion, pricing, or stock change differed across cells or vs. control | Not confirmed, or user describes a change (free text goes into the report) | No (warn) |
@@ -614,7 +630,7 @@ which removes each half's level and every block's national shock. **Inference** 
 
 **Business metrics.** For ads whose effect builds up and fades geometrically, the total extra sales over time equal the steady lift times the ads-on days, so incremental $= (1 - e^{-\hat\tau}) \times$ sales in the ads-on half-blocks (all days), **if $\hat\tau$ is the steady lift**. It is not quite: after the washout the effect is still building in the half with the ads and still fading in the half without them, so $\hat\tau$ is pulled toward zero, and **the estimate is too low even when the assumed half-life is right**: with no noise at all, 19% low for 2-week blocks at a 3-day half-life and 27% low for 4-week blocks at 7 days (table in §14.5). The estimate counts all extra orders the test's ads cause, including those after the test while the last block's ads fade (there is no cooldown). iCPA uses actual spend (§6), so it is too high by the same factor. The read states the locked half-life with every result; it does not use it to correct the estimate.
 
-**Checks** (§11, all non-blocking because the test is exact): the halves' block-to-block noise before the test vs. 1.5× the planned value; impressions delivered to the half that should have been dark ("schedule followed"); spend vs. budget; whole blocks only in an interim read.
+**Checks** (§11, all non-blocking because the test is exact, except Timing on an early read, §8): the halves' block-to-block noise before the test vs. 1.5× the planned value; impressions delivered to the half that should have been dark ("schedule followed"); spend vs. budget; whole blocks only in an interim read.
 
 ### 14.4 Planning the sensitivity
 

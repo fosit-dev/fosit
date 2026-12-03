@@ -117,6 +117,10 @@ class Example(unittest.TestCase):
         self.assertTrue(r["ok"])
         self.assertTrue(r["interim"])
         self.assertEqual(r["window"]["days"] % self.plan["commitment"]["design"]["block_days"], 0)
+        cell = r["cells"][0]                                            # §8: an early read has no verdict
+        self.assertEqual(cell["verdict"], "inconclusive")
+        self.assertIn("provisional_verdict", cell)
+        self.assertTrue(next(c for c in r["checks"] if c["id"] == "timing")["blocking"])
         assert api.load_history(self.sales, "state")["ok"]
 
 

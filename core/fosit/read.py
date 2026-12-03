@@ -16,7 +16,7 @@ import pandas as pd
 
 from . import conformal
 from .estimate import CellEstimate, CellSeries, cell_series, estimate
-from .explain import TARGET_KINDS
+from .explain import TARGET_KINDS, early_reason
 from .holdout import estimate_holdout
 from .placebo import calibrate, placebo_errors
 from .panel import Panel
@@ -60,14 +60,30 @@ def history_check(d: dict, start: pd.Timestamp, missing: int) -> dict | None:
 def timing_check(planned_end: str, data_end: pd.Timestamp, interim: bool, missing: int) -> dict:
     if interim:
         detail = (f"This is an early read. The plan ends on {planned_end} and the data ends on {data_end:%Y-%m-%d}. "
-                  f"The numbers can change. Read again after {planned_end}.")
+                  f"The numbers can change, so FOSIT gives no verdict yet. Read again after {planned_end}.")
     elif missing:
         detail = (f"The data ends {missing} day{'s' if missing > 1 else ''} before the planned end ({planned_end}). "
                   "Sales data often arrives 1 or 2 days late. These days are at the end of the window, so FOSIT "
                   "uses this result as final.")
     else:
         detail = "The data covers the full plan, to its planned end."
-    return {"id": "timing", "title": "Timing", "status": "warn" if interim else "pass", "blocking": False, "detail": detail}
+    return {"id": "timing", "title": "Timing", "status": "warn" if interim else "pass", "blocking": interim, "detail": detail}
+
+
+def early(v: str, why: str, interim: bool, planned_end: str) -> tuple[str, str, dict]:
+    """§8: an early read gets no verdict (the Timing check blocks it). The verdict on the days so far is kept as
+    `provisional_verdict`, for the record and for validation/early_read_study.py; no screen shows it as a result."""
+    if not interim:
+        return v, why, {}
+    return "inconclusive", early_reason(planned_end), {"provisional_verdict": v, "provisional_reason": why}
+
+
+def hold_comparison(h: dict) -> dict:
+    """§8: an early read names no winner. The call on the days so far is kept as `provisional_distinguishable`."""
+    for m in h["metrics"].values():
+        m["provisional_distinguishable"], m["distinguishable"] = m["distinguishable"], None
+        m["note"] = " ".join(x for x in (m["note"], "Early read: FOSIT compares the cells when the data covers the plan.") if x)
+    return h
 
 
 def thresholds_period(c: dict) -> str:
@@ -391,11 +407,12 @@ def run_read(panel: Panel, commitment: dict, spend: SpendData | None, today: str
                                                                pest.test_counterfactual(test_days))
         v, why = verdict(pest, decision_level, meaningful, all(f["ok"] for f in fit_checks if f["kpi"] == primary),
                          target_unused(dec, basis_kind))
+        v, why, provisional = early(v, why, interim, d["cooldown_end"])
         leak = leakage(spend, cid, plan_geos, set(c["control"]["geo_ids"]), set(c["excluded"]["geo_ids"])) if spend else None
         cells_out.append({"id": cid, "label": cell["label"], "budget": budgets[cid], "spend": spend_k, "n_geos": len(plan_geos[cid]),
                           "kpis": kpi_out, "verdict": v, "verdict_reason": why,
                           "meaningful_effect": meaningful, "meaningful_basis": basis_note, "meaningful_basis_kind": basis_kind,
-                          "fit_checks": fit_checks, "leakage": leak})
+                          "fit_checks": fit_checks, "leakage": leak, **provisional})
 
     h2h = []
     if len(c["cells"]) > 1:
@@ -413,7 +430,7 @@ def run_read(panel: Panel, commitment: dict, spend: SpendData | None, today: str
             for a, b in combinations(c["cells"], 2):
                 h = head_to_head(grids[a["id"]], grids[b["id"]], kpi, levels, decision_level, perms, fixed_effects)
                 h["a_label"], h["b_label"] = a["label"], b["label"]
-                h2h.append(h)
+                h2h.append(hold_comparison(h) if interim else h)
 
     checks = _checks(c, cells_out, spend, budgets, interim, end, today, missing_control, holdout,
                      missing_cells if holdout else [], late_days)
@@ -424,7 +441,7 @@ def run_read(panel: Panel, commitment: dict, spend: SpendData | None, today: str
     if basis:
         checks.append(basis)
     result = {
-        "ok": True, "interim": interim, "design": "national_holdout" if holdout else "geo_cells",
+        "ok": True, "interim": interim, "read_on": today, "design": "national_holdout" if holdout else "geo_cells",
         "window": {"pre_start": pre_start.strftime("%Y-%m-%d"), "pre_end": d["pre_end"], "start": d["test_start"],
                    "end": end.strftime("%Y-%m-%d"), "planned_end": d["cooldown_end"], "days": len(post_cols), "test_days": test_days},
         "alpha": alpha, "decision_level": decision_level, "levels": list(levels),
@@ -515,6 +532,7 @@ def results_csv(result: dict, plan_hash: str) -> str:
             add("cell", cell["id"], cell["label"], kpi, "counterfactual", m["counterfactual"], ref="#6-business-metrics")
             add("cell", cell["id"], cell["label"], kpi, "incremental", m["incremental"], pick("incremental"),
                 verdict=cell["verdict"] if is_primary else "", primary=is_primary and result["primary_metric"] == "cell_lift",
+                note="early read: no verdict before the plan's end" if is_primary and result.get("interim") else "",
                 ref="#6-business-metrics")
             add("cell", cell["id"], cell["label"], kpi, "lift_pct", m["lift"], pick("lift"), ref="#6-business-metrics")
             add("cell", cell["id"], cell["label"], kpi, "p_value", m["p_value"], ref="#51-testing-a-hypothesized-effect")

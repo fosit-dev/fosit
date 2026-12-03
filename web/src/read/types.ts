@@ -54,9 +54,16 @@ export type CellResult = {
   /** What the result was compared with (METHODOLOGY §8); absent in results from before FOSIT recorded it. */
   meaningful_basis_kind?: "target_icpa" | "breakeven_iroas" | "planned_mde" | null;
   leakage: null | { impressions: number; leak_share: number; unverifiable_share: number; share: Record<string, number> };
+  /** Early reads only (METHODOLOGY §8): the verdict on the days so far. Kept for the record; no screen shows it. */
+  provisional_verdict?: Verdict;
+  provisional_reason?: string;
 };
 
-export type H2HMetric = { estimate: number | null; null: number; intervals: Record<string, Interval | null>; distinguishable: boolean | null; note: string };
+export type H2HMetric = {
+  estimate: number | null; null: number; intervals: Record<string, Interval | null>; distinguishable: boolean | null; note: string;
+  /** Early reads only (§8): the call on the days so far; `distinguishable` is null. */
+  provisional_distinguishable?: boolean | null;
+};
 export type HeadToHead = {
   a: string; b: string; a_label: string; b_label: string; kpi: string; metrics: Record<string, H2HMetric>;
   /** Grid size used, and the levels whose range has no end the test could find (§7.2 step 5). */
@@ -70,6 +77,8 @@ export type ReadResult = {
   errors?: string[];
   design?: "geo_cells" | "national_holdout" | "crossover";
   interim: boolean;
+  /** The date of the read, as the caller gave it. */
+  read_on?: string;
   window: { pre_start: string; pre_end: string; start: string; end: string; planned_end: string; days: number; test_days: number };
   alpha: number;
   decision_level: number;
