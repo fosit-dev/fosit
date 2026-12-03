@@ -1,7 +1,7 @@
 # Validation against GeoLift
 
 FOSIT's statistics are written from the papers (docs/METHODOLOGY.md §17). This folder checks them against
-Meta's open-source [GeoLift](https://github.com/facebookincubator/GeoLift) (R), run as an **external
+Meta's open-source [GeoLift](https://github.com/facebookincubator/GeoLift-Legacy) (R; the repository was renamed to `GeoLift-Legacy` in December 2026), run as an **external
 reference only**. No GeoLift or augsynth code is copied into FOSIT.
 
 | File | What it does |

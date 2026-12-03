@@ -12,6 +12,8 @@ permissions:
 
 env:
   # Pinned reference versions. Bump deliberately and record it in docs/CHANGELOG.md.
+  # Meta renamed the repository to facebookincubator/GeoLift-Legacy in December 2026; the old address no longer answers.
+  # The commit below is the same one as before, and the R package is still called GeoLift.
   GEOLIFT_REF: db34ea4299ff0e28515ebac502b78c076c93c905
   # augsynth as of GeoLift's last update (GeoLift db34ea4, 2026-04-01). Later augsynth (May 2026+) changed
   # summary() internals that GeoLift calls, and GeoLift crashes with them.
@@ -43,7 +45,7 @@ jobs:
         run: |
           Rscript -e 'install.packages(c("remotes", "jsonlite"))'
           Rscript -e 'remotes::install_github("ebenmichael/augsynth", ref = Sys.getenv("AUGSYNTH_REF"), upgrade = "never")'
-          Rscript -e 'remotes::install_github("facebookincubator/GeoLift", ref = Sys.getenv("GEOLIFT_REF"), upgrade = "never")'
+          Rscript -e 'remotes::install_github("facebookincubator/GeoLift-Legacy", ref = Sys.getenv("GEOLIFT_REF"), upgrade = "never")'
       - name: Python dependencies
         run: pip install "numpy>=2.0" "scipy>=1.14" "pandas>=2.2"
       - name: Generate cases
