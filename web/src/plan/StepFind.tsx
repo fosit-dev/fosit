@@ -3,7 +3,7 @@ import { InfoTip } from "../components/InfoTip";
 import { FitChart, PowerChart } from "../components/Charts";
 import { Meter, ShareBar, segmentColors } from "../components/Visuals";
 import type { DesignResult, FindResult, Kpi, PowerCurve } from "../lib/plan";
-import { money, num, pct, weeks } from "../lib/format";
+import { likelyRange, money, num, pct, weeks } from "../lib/format";
 import { useLevel } from "../lib/level";
 import { chanceWords, designInfo, snap, tech, type Segment } from "../lib/words";
 import { callPython } from "../worker/client";
@@ -57,6 +57,11 @@ const cost = (x: number | null | undefined, currency: string) => money(x, curren
 const worstMde = (d: DesignResult, days: number) => {
   const m = d.cells.map((_, i) => curveFor(d, i, days)?.mde ?? null);
   return m.some((x) => x == null) ? null : Math.max(...(m as number[]));
+};
+/** The curve behind `worstMde`: its range says how exact that number is (METHODOLOGY §10.1 step 6). */
+const worstCurve = (d: DesignResult, days: number) => {
+  const worst = worstMde(d, days);
+  return worst == null ? undefined : d.cells.map((_, i) => curveFor(d, i, days)).find((c) => c?.mde === worst);
 };
 const flagged = (d: DesignResult) => d.power?.cells.some((c) => c.curves.some((cv) => cv.calibration_flag)) ?? false;
 
@@ -151,6 +156,8 @@ function DesignCard({ d, rank, s, set, chosen }: { d: DesignResult; rank: number
   const b = budgets(s);
   const orders = s.primaryKpi === "orders";
   const mde = worstMde(d, s.duration);
+  const range = worstCurve(d, s.duration)?.mde_range ?? null;
+  const windowsUsed = worstCurve(d, s.duration)?.windows ?? 0;
   const det = d.cells.map((_, i) => detectableValue(curveFor(d, i, s.duration), b[i], s.primaryKpi));
   const holdout = isHoldout(s);
   const cross = isCrossover(s);
@@ -194,6 +201,13 @@ function DesignCard({ d, rank, s, set, chosen }: { d: DesignResult; rank: number
               : tech(level, "This test can see only a very large effect: more than 50% extra sales", "Can't reliably detect lifts under 50% with this design")}
             {" "}({weeks(s.duration)} test)<InfoTip term="mde" />
           </p>
+          {mde != null && range && (
+            <p className="small muted" style={{ margin: "0 0 6px" }}>
+              {full
+                ? <>MDE range {pct(range[0])} to {range[1] == null ? "above the lifts tested" : pct(range[1])}: one standard error of the detection share over {windowsUsed} placebo windows.</>
+                : <>This number comes from {windowsUsed} practice runs on your past sales, so it is not exact. It is likely {range[1] == null ? `${pct(range[0])} or more` : `between ${pct(range[0])} and ${pct(range[1])}`}.</>}
+            </p>
+          )}
           {mde != null && (
             <p style={{ margin: 0 }}>
               {full && orders ? <>If {one || d.cells.length === 1 ? "the campaign" : "a vendor"}'s true iCPA is worse than <strong>{detText}</strong>, this test probably won't see it.</>
@@ -249,7 +263,7 @@ function DesignCard({ d, rank, s, set, chosen }: { d: DesignResult; rank: number
                       return (
                         <tr key={i}>
                           <td>{s.labels[i]}</td><td>{c.length}</td><td>{pct(d.shares[i])}</td><td>{pct(d.fit[i])}</td>
-                          <td>{pct(cv?.mde)}</td><td>{orders ? cost(det[i], s.currency) : det[i]?.toFixed(2) ?? "–"}</td>
+                          <td>{pct(cv?.mde)}<span className="small muted">{likelyRange(cv?.mde, cv?.mde_range)}</span></td><td>{orders ? cost(det[i], s.currency) : det[i]?.toFixed(2) ?? "–"}</td>
                           <td>{cv ? `${pct(cv.false_positive_rate, 0)} of ${cv.windows} windows` : "–"}</td>
                         </tr>
                       );

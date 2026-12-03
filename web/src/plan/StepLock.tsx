@@ -95,7 +95,7 @@ export function StepLock({ s, set, onRead }: Props) {
           ...(holdout ? { holdout_share: d.control_share } : {}) },
         mde: commitment.cells.map((cell, k) => {
           const cv = curveFor(d, setFor(k), s.duration);
-          return { label: cell.label, test_days: s.duration, mde: cv?.mde ?? null, detectable_icpa: detectableIcpa(cv, cell.budget), windows: cv?.windows ?? 0, false_positive_rate: cv?.false_positive_rate ?? null,
+          return { label: cell.label, test_days: s.duration, mde: cv?.mde ?? null, mde_range: cv?.mde_range ?? null, detectable_icpa: detectableIcpa(cv, cell.budget), windows: cv?.windows ?? 0, false_positive_rate: cv?.false_positive_rate ?? null,
             baseline_test_total: cv?.baseline_test_total ?? null, points: cv?.points ?? [] };
         }),
         search_settings: s.result!.settings,

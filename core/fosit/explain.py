@@ -397,7 +397,8 @@ def sensitivity(c: dict, appendix: dict | None) -> list[dict]:
     for cell in c["cells"]:
         m = by_label.get(cell["label"], {})
         out.append({"label": "The campaign" if design_kind(c) == "crossover" else cell["label"], "budget": cell["budget"],
-                    "mde": m.get("mde", planned.get(cell["id"])), "detectable_icpa": m.get("detectable_icpa"),
+                    "mde": m.get("mde", planned.get(cell["id"])), "mde_range": m.get("mde_range"),
+                    "detectable_icpa": m.get("detectable_icpa"),
                     "baseline_test_total": m.get("baseline_test_total"), "points": m.get("points") or []})
     return out
 
@@ -460,7 +461,7 @@ def designs_payload(found: dict, labels: list, budgets: list, currency: str, kpi
         sens = []
         for k, pc in enumerate((d.get("power") or {}).get("cells", [])):
             sens.append({"label": labels[k] if k < len(labels) else f"Cell {k + 1}", "budget": budgets[k] if k < len(budgets) else None,
-                         "curves": [{"test_days": cv["test_days"], "mde": cv.get("mde"),
+                         "curves": [{"test_days": cv["test_days"], "mde": cv.get("mde"), "mde_range": cv.get("mde_range"),
                                      "detectable_icpa": (cv.get("money") or {}).get("detectable_icpa"),
                                      "baseline_test_total": cv.get("baseline_test_total"), "points": cv.get("points") or []}
                                     for cv in pc["curves"]]})

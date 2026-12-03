@@ -256,7 +256,7 @@ def find_halves(panel: Panel, cfg: CrossoverConfig, budget: float = 0.0, progres
 
 def simulate_power(ya: np.ndarray, yb: np.ndarray, cfg: CrossoverConfig, n_blocks: int, budget: float) -> dict:
     """Replay the crossover on past windows of the history with random schedules and a known lift (§14.4)."""
-    from .power import calibration_flag
+    from .power import calibration_flag, mde_range
 
     L = cfg.block_days
     span = n_blocks * L
@@ -306,7 +306,7 @@ def simulate_power(ya: np.ndarray, yb: np.ndarray, cfg: CrossoverConfig, n_block
     recent = (ya[-28:].mean() + yb[-28:].mean())
     baseline_test_total = float(recent * span / 2)
     curve = {"test_days": test_days, "windows": len(starts), "points": [{"effect": k, "power": v} for k, v in sorted(points.items())],
-             "mde": mde, "false_positive_rate": points[0.0],
+             "mde": mde, "mde_range": mde_range(power, points, mde, len(starts), target), "false_positive_rate": points[0.0],
              "calibration_flag": calibration_flag(round(points[0.0] * len(trials)), len(trials), cfg.alpha),
              "baseline_daily": float(recent), "baseline_test_total": baseline_test_total, "pre_days": len(ya),
              "note": "" if mde is not None else f"Above {COARSE_EFFECTS[-1]:.0%}: not detectable with this design."}

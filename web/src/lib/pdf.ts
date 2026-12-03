@@ -5,7 +5,7 @@ import { jsPDF } from "jspdf";
 import { fadeHalfLife, fadeSentence, isCrossoverPlan, isHoldout, scheduleRows, type LockedPlan } from "./plan";
 import { groupHash, shortCode } from "./hash";
 import { pretty, daysBetween } from "./dates";
-import { money, pct, weeks } from "./format";
+import { likelyRange, money, pct, weeks } from "./format";
 
 type Names = Record<string, string>;
 
@@ -189,14 +189,14 @@ export function planPdf(plan: LockedPlan, names: Names, includeAppendix: boolean
       holdout ? `[x] ${cell.label} can target exactly its market list above, and nothing in the held-out markets.` : `[x] ${cell.label} can target exactly its market list above, and nothing in control.`, { size: 9.5 });
 
   if (includeAppendix && plan.appendix) {
-    const a = plan.appendix as { design?: { fit: number[]; balance_score: number; share_in_test: number }; mde?: { label: string; mde: number | null; detectable_icpa: number | null }[] };
+    const a = plan.appendix as { design?: { fit: number[]; balance_score: number; share_in_test: number }; mde?: { label: string; mde: number | null; mde_range?: [number, number | null] | null; detectable_icpa: number | null }[] };
     w.heading("Appendix: design diagnostics (not part of the fingerprint)");
     if (a.design) {
       w.row("Share of sales in test", pct(a.design.share_in_test));
       w.row("Pre-period fit error", a.design.fit.map((f) => pct(f)).join(" / "));
       w.row("Balance gap", pct(a.design.balance_score));
     }
-    for (const r of a.mde ?? []) w.row(`${r.label}: detectable lift`, `${pct(r.mde)}${r.detectable_icpa ? ` (true iCPA would need to be at most ${money(r.detectable_icpa, c.currency)})` : ""}`);
+    for (const r of a.mde ?? []) w.row(`${r.label}: detectable lift`, `${pct(r.mde)}${likelyRange(r.mde, r.mde_range)}${r.detectable_icpa ? ` (true iCPA would need to be at most ${money(r.detectable_icpa, c.currency)})` : ""}`);
   }
 
   w.heading("How to verify this plan yourself");

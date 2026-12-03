@@ -62,6 +62,38 @@ def calibration_flag(false_positives: int, windows: int, alpha: float, level: fl
     return float(binom.sf(false_positives - 1, windows, alpha)) < level
 
 
+def mde_range(power_at, points: dict, mde: float | None, windows: int, target: float) -> list | None:
+    """How far the MDE can move with this few windows (§10.1 step 6).
+
+    The share of windows that detect a lift has a binomial standard error of sqrt(target (1 - target) / windows) at the
+    target. The range is the two lifts at which that share crosses the target minus and plus one standard error, linear
+    between the lifts that were tested. For the upper end, `power_at` tests up to two more coarse lifts above the MDE;
+    they stay out of the stored curve, so no other number changes. An upper end that those lifts do not reach is None.
+    """
+    if mde is None or not windows:
+        return None
+    se = (target * (1 - target) / windows) ** 0.5
+    top = min(1.0, target + se)
+    pts = dict(points)
+    for e in [e for e in COARSE_EFFECTS if e > max(pts)][:2]:
+        if max(pts.values()) >= top:
+            break
+        pts[e] = power_at(e)
+    xs = sorted(pts)
+
+    def cross(level: float) -> float | None:
+        i = next((i for i, x in enumerate(xs) if pts[x] >= level), None)
+        if i is None:
+            return None
+        if i == 0:
+            return xs[0]
+        a, b = xs[i - 1], xs[i]
+        return a + (level - pts[a]) / (pts[b] - pts[a]) * (b - a)
+
+    low, high = cross(target - se), cross(top)
+    return [round(min(low if low is not None else mde, mde), 4), None if high is None else round(max(high, mde), 4)]
+
+
 @dataclass
 class _Window:
     y1: np.ndarray
@@ -180,6 +212,7 @@ class PowerSimulator:
             "placebo_quantile": q or None,
             "points": [{"effect": k, "power": v} for k, v in sorted(points.items())],
             "mde": mde,
+            "mde_range": mde_range(lambda e: self._power(windows, e, q), points, mde, len(windows), cfg.power_target),
             "false_positive_rate": points[0.0],
             "calibration_flag": calibration_flag(round(points[0.0] * len(windows)), len(windows), cfg.alpha),
             "baseline_daily": float(y_recent),

@@ -330,7 +330,7 @@ def cmd_plan(a) -> None:
                 lines.append(f"- {cfg['_labels'][c]}: {len(cell)} markets, {pct(d['shares'][c])} of sales; fit error {pct(d['fit'][c])}")
             lines.append(f"- Balance gap {pct(d['balance_score'])} ({', '.join(f'{k} {pct(v)}' for k, v in d['balance'].items())})")
         if d["power"]:
-            rows = ["| Test length | " + " | ".join(f"{l}: detectable lift / iCPA" for l in cfg["_labels"]) + " |",
+            rows = ["| Test length | " + " | ".join(f"{l}: detectable lift (likely range) / iCPA" for l in cfg["_labels"]) + " |",
                     "|---|" + "---|" * len(cfg["_labels"])]
             for days in cfg["durations"]:
                 cells = []
@@ -338,7 +338,9 @@ def cmd_plan(a) -> None:
                     cv = next(x for x in pc["curves"] if x["test_days"] == days)
                     icpa = cv.get("money", {}).get("detectable_icpa")
                     flag = " ⚠ fake lifts in past data" if cv.get("calibration_flag") else ""
-                    cells.append(f"{pct(cv['mde']) if cv['mde'] else '>50%'} / {money(icpa, a.currency)}{flag}")
+                    lo, hi = cv.get("mde_range") or (None, None)        # METHODOLOGY §10.1 step 6
+                    likely = "" if lo is None else f" ({pct(lo)} to {pct(hi)})" if hi is not None else f" ({pct(lo)} or more)"
+                    cells.append(f"{pct(cv['mde']) + likely if cv['mde'] else '>50%'} / {money(icpa, a.currency)}{flag}")
                 rows.append(f"| {days // 7} weeks | " + " | ".join(cells) + " |")
             lines += ["", *rows]
         else:
@@ -448,6 +450,7 @@ def build_commitment(work: dict, d: dict, a) -> tuple[dict, dict]:
                            "balance_score": d["balance_score"], "share_in_test": d["share_in_test"],
                            **({"holdout_share": d["control_share"]} if holdout else {})},
                 "mde": [{"label": cells[k]["label"], "test_days": days, "mde": mde[order.index(k)],
+                         "mde_range": (curves[order.index(k)] or {}).get("mde_range"),
                          "detectable_icpa": (curves[order.index(k)] or {}).get("money", {}).get("detectable_icpa"),
                          "baseline_test_total": (curves[order.index(k)] or {}).get("baseline_test_total"),
                          "points": (curves[order.index(k)] or {}).get("points") or []} for k in range(n)],

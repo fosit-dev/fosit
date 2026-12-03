@@ -750,7 +750,9 @@ function sensitivityCard() {
   const lines = S.map((s) => {
     const parts = [`${s.label}: the test sees a lift of ${fin(s.mde) ? pct(s.mde) : "more than 50%"} or more`];
     if (orders && fin(s.detectable_icpa)) parts.push(`(one extra order for ${money(s.detectable_icpa)} or less)`);
-    return el("li", {}, parts.join(" ") + ", 4 times out of 5.");
+    const r = fin(s.mde) && s.mde_range && fin(s.mde_range[0]) ? s.mde_range : null;      // §10.1 step 6
+    const likely = !r ? "" : fin(r[1]) ? ` That number is not exact: it is likely between ${pct(r[0])} and ${pct(r[1])}.` : ` That number is not exact: it is likely ${pct(r[0])} or more.`;
+    return el("li", {}, parts.join(" ") + ", 4 times out of 5." + likely);
   });
   if (!live.length) return card("What can the test see?", null, el("ul", {}, lines));
   const ref = live.map((s) => orders ? s.detectable_icpa || s.budget / (s.mde * s.baseline_test_total) : s.mde * s.baseline_test_total / s.budget).filter(fin);

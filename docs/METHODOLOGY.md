@@ -418,10 +418,10 @@ For a design, each cell, each candidate duration $D$ (default options: 3, 4, 6, 
 3. **Run the full read pipeline** (ASCM + conformal p-value, §4–5) with **exactly** the estimator and $\alpha$ that will be locked for the real read. Power simulation never uses a shortcut estimator, so the MDE is honest about the real test.
 4. Detected = $p(0) \le \alpha$ and the estimate has the correct sign.
 5. Power$(e, D)$ = share of windows detected. Effect grid: 0%, then a coarse grid (2.5%, 5%, 10%, 15%, 20%, 30%) refined by bisection around the 80% crossing.
-6. **MDE** = smallest $e$ with power ≥ 80% (configurable).
+6. **MDE** = smallest $e$ with power ≥ 80% (configurable). **MDE range:** with $W$ windows, the share of windows that detect a lift has a binomial standard error of $\sqrt{0.8 \cdot 0.2 / W}$ at the target (15 points for 7 windows, 13 for 10). The range is the two lifts at which that share crosses 80% minus and plus one standard error, linear between the lifts tested. With 7 windows that is from "5 of 7 windows detect" to "all 7 detect". For the upper end the simulation tests up to two more coarse lifts above the MDE; if the share still does not reach the upper level, the range has no upper end ("or more"). The plan locks the MDE as before; the range is shown next to it (`mde_range`) and is not part of the fingerprint.
 7. **Calibration check:** power at $e = 0$ is the false-positive rate and should be close to $\alpha$. With few windows a single false hit is common by chance (1 of 7 is 14%), so the design is flagged only when the count is surprising for a calibrated test. That means a one-sided binomial test, $P(X \ge k \mid n, \alpha) < 0.05$: with 7 windows at α = 0.10, 3 or more false hits. Flagged designs are ranked last and labelled "Found fake lifts in past data".
 
-With at most 7 windows, power estimates are coarse (one window is about 14 points), and overlapping windows are correlated. The UI shows the number of windows behind each estimate. This is a property of the data available, and we don't hide it.
+With at most 7 windows, power estimates are coarse (one window is about 14 points), and overlapping windows are correlated. The UI shows the number of windows behind each estimate and the MDE range of step 6, for example "9.4% (8.9% to 13.3%)" on `examples/two_vendor`. The range treats the windows as independent, so it is a lower limit on how far the MDE can move, not a confidence interval. This is a property of the data available, and we don't hide it.
 
 ### 10.2 From MDE to money
 

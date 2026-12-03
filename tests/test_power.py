@@ -29,8 +29,29 @@ class Power(unittest.TestCase):
             self.assertAlmostEqual(m["detectable_icpa"], 10000.0 / (curve["mde"] * curve["baseline_test_total"]))
             self.assertGreaterEqual(W.power_at_budget(curve, 10000.0, m["detectable_icpa"] / 2), 0.8 - 1e-9)
 
+            lo, hi = curve["mde_range"]                 # §10.1 step 6: the range holds the MDE
+            self.assertLessEqual(lo, curve["mde"])
+            self.assertTrue(hi is None or hi >= curve["mde"])
+
     def test_money_without_mde(self):
         self.assertIsNone(W.money({"mde": None}, 1000)["detectable_icpa"])
+
+    def test_mde_range(self):
+        """§10.1 step 6: where the share of windows that detect crosses the target minus and plus one standard error."""
+        pts = {0.0: 0.1, 0.05: 0.5, 0.075: 0.7, 0.0875: 0.8, 0.10: 0.9}
+        asked = []
+        full = lambda e: asked.append(e) or 1.0
+        # 10 windows: se = 0.1265, so the levels are 0.6735 and 0.9265. The low end is between 5% and 7.5%; the high end
+        # needs a lift that every window detects, which the curve does not have: one more coarse lift is tested.
+        lo, hi = W.mde_range(full, pts, 0.0875, 10, 0.8)
+        self.assertAlmostEqual(lo, 0.05 + (0.6735 - 0.5) / 0.2 * 0.025, places=3)
+        self.assertAlmostEqual(hi, 0.10 + (0.9265 - 0.9) / 0.1 * 0.05, places=3)
+        self.assertEqual(asked, [0.15])
+        self.assertEqual(pts, {0.0: 0.1, 0.05: 0.5, 0.075: 0.7, 0.0875: 0.8, 0.10: 0.9})       # the stored curve is not touched
+        self.assertEqual(W.mde_range(lambda e: 0.9, pts, 0.0875, 10, 0.8)[1], None)           # never reached: no upper end
+        self.assertIsNone(W.mde_range(full, pts, None, 10, 0.8))
+        steep = {0.0: 0.0, 0.0125: 0.4, 0.025: 1.0}                                             # the range never leaves the MDE out
+        self.assertEqual(W.mde_range(full, steep, 0.025, 7, 0.8)[1], 0.025)
 
 
 if __name__ == "__main__":
