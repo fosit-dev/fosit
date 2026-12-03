@@ -123,6 +123,156 @@ class Answers(unittest.TestCase):
         self.assertIn("costs more than your target", explain.summary(r, c)["cells"][0]["action"])
 
 
+def short(case, *parts):
+    for part in parts:
+        for s in sentences(part or ""):
+            case.assertLessEqual(len(s.split()), 25, s)
+
+
+def with_target(plan, **decision):
+    out = json.loads(json.dumps(plan))
+    out["commitment"]["decision"].update(decision)
+    return out
+
+
+class AnswersFollowTheBasis(unittest.TestCase):
+    """An answer says "pay off" or "stop" only when the plan locked a money target and the read used it (METHODOLOGY §8).
+
+    From the independent review of 2026-12: the planner's default is "I'm not sure yet", and that path used to end in
+    "did not pay off: stop it"."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.plan, cls.sales, cls.spend = example("null_effect")
+        cls.r = read(cls.plan, cls.sales, cls.spend)
+
+    def test_no_target_means_no_stop_advice(self):
+        self.assertEqual({cell["meaningful_basis_kind"] for cell in self.r["cells"]}, {"planned_mde"})
+        for a in self.r["summary"]["cells"]:
+            self.assertEqual(a["verdict"], "no_detectable_lift")
+            text = " ".join([a["headline"], a["detail"], a["action"]])
+            for phrase in ("pay off", "stop it", "Do not spend more"):
+                self.assertNotIn(phrase, text)
+            self.assertIn("no effect of the size it was built to see", a["headline"])
+            self.assertIn("one extra order cost about", a["action"])       # a floor the reader can compare with their margin
+
+    def test_a_locked_target_keeps_the_firm_answer(self):
+        r = read(with_target(self.plan, meaningful_effect_basis="target_icpa", target_icpa=60.0), self.sales, self.spend)
+        self.assertEqual(r["cells"][0]["meaningful_basis_kind"], "target_icpa")
+        self.assertIn("did not cause enough extra sales to pay off", r["summary"]["cells"][0]["headline"])
+        self.assertFalse([ch for ch in r["checks"] if ch["id"] == "basis"])
+
+    def test_a_locked_target_is_never_replaced(self):
+        """§8, decided 2026-12-03: without the spend, a locked target gives no threshold. FOSIT does not judge by the planned MDE."""
+        r = read(with_target(self.plan, meaningful_effect_basis="target_icpa", target_icpa=60.0), self.sales, None)
+        for cell in r["cells"]:
+            self.assertIsNone(cell["meaningful_effect"])
+            self.assertIsNone(cell["meaningful_basis_kind"])
+            self.assertEqual(cell["verdict"], "inconclusive")           # "no detectable lift" with the planned MDE in its place
+            self.assertIn("needs the spend file", cell["verdict_reason"])
+        rows = [ch for ch in r["checks"] if ch["id"] == "basis"]
+        self.assertEqual([ch["status"] for ch in rows], ["warn"])
+        self.assertIn("Vendor A, Vendor B", rows[0]["detail"])
+        for a in r["summary"]["cells"]:
+            self.assertIn("cannot tell without the spend file", a["headline"])
+            self.assertNotIn("pay off", a["headline"] + a["detail"])
+            self.assertIn("Load the spend file", a["action"])
+            short(self, a["headline"], a["detail"], a["action"])
+        short(self, rows[0]["detail"], r["cells"][0]["verdict_reason"])
+        self.assertIn("needs the spend file", r["summary"]["head_to_head"]["headline"])
+
+    def test_the_spend_file_gives_the_verdict_the_plan_locked(self):
+        """The stand-in could give a firmer verdict than the locked rule: Vendor B, target 60, range up to 3,756 orders."""
+        plan, sales, spend = example("vendor_split")
+        locked = with_target(plan, meaningful_effect_basis="target_icpa", target_icpa=60.0)
+        with_spend, without = read(locked, sales, spend), read(locked, sales, None)
+        b = with_spend["cells"][1]
+        self.assertEqual(round(b["meaningful_effect"]), 3333)           # 200,000 of spend / 60
+        self.assertEqual(b["verdict"], "inconclusive")
+        self.assertEqual(read(plan, sales, None)["cells"][1]["verdict"], "no_detectable_lift")      # the planned MDE, when it is the locked basis
+        self.assertEqual([cell["verdict"] for cell in without["cells"]], ["positive", "inconclusive"])    # a range above zero needs no threshold
+        self.assertIn("Load the spend file", without["summary"]["cells"][0]["action"])
+        self.assertEqual([cell["verdict"] for cell in with_spend["cells"]], ["positive", "inconclusive"])
+
+    def test_a_cell_with_no_spend_rows_is_named(self):
+        """The spend file is there, but one vendor's rows are not: only that cell loses its threshold."""
+        only_a = "\n".join(l for l in self.spend.splitlines() if l.startswith("date") or ",Vendor A," in l)
+        r = read(with_target(self.plan, meaningful_effect_basis="target_icpa", target_icpa=60.0), self.sales, only_a)
+        self.assertEqual([cell["meaningful_basis_kind"] for cell in r["cells"]], ["target_icpa", None])
+        rows = [ch for ch in r["checks"] if ch["id"] == "basis"]
+        self.assertIn("no spend for Vendor B.", rows[0]["detail"])
+
+    def test_extra_orders_are_not_called_a_win(self):
+        plan, sales, spend = example("two_vendor")
+        r = read(plan, sales, spend)
+        for a in r["summary"]["cells"]:
+            self.assertEqual(a["verdict"], "positive")
+            self.assertNotIn("works", a["action"])
+            self.assertIn("of extra revenue", a["detail"])
+        self.assertIn("less than the spend", r["summary"]["cells"][1]["action"])      # Vendor B: about 0.65 back per 1 spent
+
+    def test_older_results_carry_the_basis_in_their_note(self):
+        self.assertEqual(explain.basis_kind({"meaningful_basis": "orders needed to reach the target iCPA of 60"}), "target_icpa")
+        self.assertEqual(explain.basis_kind({"meaningful_basis": "revenue needed to reach the break-even iROAS of 2"}), "breakeven_iroas")
+        self.assertEqual(explain.basis_kind({"meaningful_basis": "the planned minimum detectable lift of 9.4%"}), "planned_mde")
+        self.assertIsNone(explain.basis_kind({"meaningful_basis": ""}))
+
+    def test_every_branch_stays_short(self):
+        """Each verdict, with and without a target, for orders and for revenue, final and early: at most 25 words a sentence."""
+        plan, sales, spend = example("two_vendor")
+        base = read(plan, sales, spend)
+        seen = set()
+        for kpi, key, targets in (("orders", "target_icpa", (None, 30.0, 45.0, 5000.0)), ("revenue", "breakeven_iroas", (None, 0.5, 1.5, 9.0))):
+            for target in targets:
+                for verdict in ("positive", "negative", "no_detectable_lift", "inconclusive"):
+                    for fit_ok in (True, False):
+                        for interim in (False, True):
+                            r = json.loads(json.dumps(base))
+                            r["primary_kpi"], r["interim"] = kpi, interim
+                            for cell in r["cells"]:
+                                cell["verdict"] = verdict
+                                cell["meaningful_basis_kind"] = key if target else "planned_mde"
+                                cell["fit_checks"] = [{"kpi": kpi, "ok": fit_ok}]
+                            c = with_target(plan, meaningful_effect_basis=key if target else "planned_mde", **{key: target})["commitment"]
+                            s = explain.summary(r, c)
+                            for a in s["cells"]:
+                                short(self, a["headline"], a["detail"], a["action"])
+                                seen.add(a["action"])
+                            short(self, s["head_to_head"]["headline"], s["head_to_head"]["detail"], s["head_to_head"].get("caveat"), *s["notes"])
+        self.assertGreater(len(seen), 12)       # the loop really reached many different answers
+
+
+class ComparisonAnswers(unittest.TestCase):
+    """METHODOLOGY §7.3: every report that compares cells says that they ran in different markets."""
+
+    def test_every_comparison_carries_the_markets_sentence(self):
+        for name, compares in (("vendor_split", True), ("null_effect", True), ("national_holdout", False)):
+            plan, sales, spend = example(name)
+            r = read(plan, sales, spend)
+            said = json.dumps(r["summary"])
+            self.assertEqual("ran in different markets" in said, compares, name)
+            self.assertEqual("ran in different markets" in api.results_html(plan, r), compares, name)
+        r["head_to_head"] = [{"kpi": "orders"}, {"kpi": "orders"}]      # three or more cells: no single answer, so a note carries it
+        self.assertIn("ran in different markets", " ".join(explain.summary(r, plan["commitment"])["notes"]))
+
+    def test_an_early_read_decides_nothing(self):
+        plan, sales, spend = example("vendor_split")
+        r = read(plan, sales, spend)
+        self.assertEqual(r["summary"]["head_to_head"]["winner"], "Vendor A")
+        r["interim"] = True
+        s = explain.summary(r, plan["commitment"])
+        for a in s["cells"]:
+            self.assertTrue(a["action"].startswith("Do not decide yet."), a["action"])
+        self.assertIsNone(s["head_to_head"]["winner"])
+        self.assertIn("too early to compare", s["head_to_head"]["headline"])
+
+    def test_an_old_results_file_gets_todays_wording(self):
+        plan, sales, spend = example("null_effect")
+        r = read(plan, sales, spend)
+        r["summary"]["cells"][0]["headline"] = "Vendor A did not cause enough extra sales to pay off."      # as an older build wrote it
+        self.assertNotIn("did not cause enough extra sales to pay off", api.results_html(plan, r))
+
+
 class FadeAssumption(unittest.TestCase):
     """Every crossover result says what it assumes about how fast the ads' effect fades (METHODOLOGY §14.3, §14.5)."""
 

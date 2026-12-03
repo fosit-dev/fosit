@@ -166,7 +166,9 @@ def _relative_gap(a: float, b: float) -> float:
 
 
 def find_halves(panel: Panel, cfg: CrossoverConfig, budget: float = 0.0, progress=None) -> dict:
-    """Balanced halves ranked by how small a lift the crossover could detect on this history."""
+    """Balanced halves, ranked by balance (the noise between the halves breaks ties), with the lift each could detect.
+
+    They are not ranked by replayed sensitivity: that would favour halves whose history happened to be quiet (§14.2)."""
     from .power import calibration_flag
 
     if cfg.kpi not in panel.kpis:
@@ -437,7 +439,8 @@ def leakage(spend, half_a: set, half_b: set, schedule: str, test_start: str, blo
 
 def run_read_crossover(panel: Panel, c: dict, spend, today: str, plan_hash: str = "") -> dict:
     """The Read module for a crossover plan: same result shape as a geo read (one cell, no head-to-head)."""
-    from .read import MIN_PRE_DAYS, _clean, business_metrics, history_check, history_start, is_interim, results_csv, verdict
+    from .read import (MIN_PRE_DAYS, _clean, basis_check, business_metrics, history_check, history_start, is_interim,
+                       meaningful_effect, results_csv, target_unused, verdict)
 
     d = c["dates"]
     method = c["method"]
@@ -492,19 +495,14 @@ def run_read_crossover(panel: Panel, c: dict, spend, today: str, plan_hash: str 
     primary = c["kpi"]["primary"]
     pest = ests[primary]
     dec = c["decision"]
-    meaningful, basis = None, ""
-    if dec["meaningful_effect_basis"] == "target_icpa" and primary == "orders" and dec.get("target_icpa") and spend_total:
-        meaningful, basis = spend_total / float(dec["target_icpa"]), f"orders needed to reach the target iCPA of {dec['target_icpa']}"
-    elif dec["meaningful_effect_basis"] == "breakeven_iroas" and primary == "revenue" and dec.get("breakeven_iroas") and spend_total:
-        meaningful, basis = spend_total * float(dec["breakeven_iroas"]), f"revenue needed to reach the break-even iROAS of {dec['breakeven_iroas']}"
-    elif (dec.get("planned_mde_lift") or {}).get(cell["id"]):
-        mde = float(dec["planned_mde_lift"][cell["id"]])
-        meaningful, basis = mde * pest.counterfactual_total, f"the planned minimum detectable lift of {mde:.1%}"
-    v, why = verdict(pest, decision_level, meaningful, True)   # the randomization test is exact: noisy halves only widen it
+    meaningful, basis, basis_kind = meaningful_effect(dec, primary, spend_total, (dec.get("planned_mde_lift") or {}).get(cell["id"]),
+                                                      pest.counterfactual_total)
+    # The randomization test is exact: noisy halves only widen it, so the fit never blocks a verdict.
+    v, why = verdict(pest, decision_level, meaningful, True, target_unused(dec, basis_kind))
     leak = leakage(spend, set(half_a), set(half_b), design["schedule"], d["test_start"], int(design["block_days"])) if spend else None
     cells_out = [{"id": cell["id"], "label": cell["label"], "budget": float(cell["budget"]), "spend": spend_total,
                   "n_geos": len(half_a) + len(half_b), "kpis": kpi_out, "verdict": v, "verdict_reason": why,
-                  "meaningful_effect": meaningful, "meaningful_basis": basis,
+                  "meaningful_effect": meaningful, "meaningful_basis": basis, "meaningful_basis_kind": basis_kind,
                   "fit_checks": [{"kpi": k, "nrmse": e.pre_noise, "limit": kpi_out[k]["pre_fit_limit"], "ok": kpi_out[k]["pre_fit_ok"],
                                   "period": "block"} for k, e in ests.items()],
                   "leakage": leak}]
@@ -512,6 +510,9 @@ def run_read_crossover(panel: Panel, c: dict, spend, today: str, plan_hash: str 
     hist = history_check(d, pre_start, pre_missing)
     if hist:
         checks.append(hist)
+    basis_row = basis_check(dec, cells_out)
+    if basis_row:
+        checks.append(basis_row)
     result = {"ok": True, "interim": interim, "design": "crossover",
               "window": {"pre_start": pre_start.strftime("%Y-%m-%d"), "pre_end": d["pre_end"], "start": d["test_start"],
                          "end": end.strftime("%Y-%m-%d"), "planned_end": d["test_end"], "days": pest.test_days,

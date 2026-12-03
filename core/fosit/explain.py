@@ -88,6 +88,20 @@ def fade_note(c: dict) -> str | None:
 
 # ---------------------------------------------------------------- the answer
 
+TARGET_KINDS = ("target_icpa", "breakeven_iroas")
+
+
+def basis_kind(cell: dict) -> str | None:
+    """What a cell's result was compared with: a money target the plan locked, or only the planned sensitivity (§8).
+
+    Results made before the field existed carry the same fact in words."""
+    kind = cell.get("meaningful_basis_kind")
+    if kind:
+        return kind
+    note = cell.get("meaningful_basis") or ""
+    return "target_icpa" if "target iCPA" in note else "breakeven_iroas" if "break-even" in note else "planned_mde" if note else None
+
+
 def _cell_answer(cell: dict, r: dict, c: dict) -> dict:
     kpi, cur = r["primary_kpi"], c["currency"]
     key = str(r["decision_level"])
@@ -96,6 +110,8 @@ def _cell_answer(cell: dict, r: dict, c: dict) -> dict:
     iv = m["intervals"][key]
     label = cell["label"]
     target = c["decision"].get("target_icpa") if kpi == "orders" else c["decision"].get("breakeven_iroas")
+    has_target = basis_kind(cell) in TARGET_KINDS      # a target the result was really compared with, not only one in the plan
+    unused_target = not has_target and c["decision"].get("meaningful_effect_basis") in TARGET_KINDS    # locked, but no spend (§8)
     v = cell["verdict"]
     detail = [f"The {lp} range is {span(iv['incremental'], lambda x: amount(kpi, x, cur))}."]
     action = ""
@@ -110,31 +126,47 @@ def _cell_answer(cell: dict, r: dict, c: dict) -> dict:
                 if hi is not None and hi <= target:
                     action = f"Keep {label}. Even the high end of the cost per extra order is below your target of {money(target, cur)}."
                 elif lo is not None and lo > target:
-                    action = (f"{label} works, but one extra order costs more than your target of {money(target, cur)}. "
+                    action = (f"One extra order from {label} costs more than your target of {money(target, cur)}. "
                               "Lower the price or improve the campaign before you spend more.")
                 else:
-                    action = f"{label} works. The cost per extra order can be above or below your target of {money(target, cur)}."
+                    action = (f"The cost per extra order can be above or below your target of {money(target, cur)}. "
+                              f"Do not scale {label} on this result alone.")
             else:
-                action = f"{label} works. Compare {money(m['icpa'], cur)} per extra order with the value of one order to you."
+                # Extra orders are not yet a profit. With no target, show the return in revenue when the result has it.
+                rev = cell["kpis"].get("revenue") or {}
+                rev_iv = (rev.get("intervals") or {}).get(key, {}).get("iroas")
+                action = f"Compare {money(m['icpa'], cur)} per extra order with the value of one order to you."
+                if rev.get("iroas") is not None and rev_iv:
+                    detail.append(f"Each 1 {cur} of spend brought about {rev['iroas']:.2f} {cur} of extra revenue "
+                                  f"(range {span(rev_iv, lambda x: f'{x:.2f}')}).")
+                    if rev_iv[1] is not None and rev_iv[1] < 1:
+                        action = ("The extra revenue is less than the spend, even at the high end of its range. "
+                                  f"Compare {money(m['icpa'], cur)} per extra order with the value of one order to you.")
+                    elif rev["iroas"] < 1:
+                        action = ("At the best estimate, the extra revenue is less than the spend. "
+                                  f"Compare {money(m['icpa'], cur)} per extra order with the value of one order to you.")
         elif kpi == "revenue" and m.get("iroas") is not None:
             detail.append(f"Each 1 {cur} of spend brought about {m['iroas']:.2f} {cur} of extra revenue "
                           f"(range {span(iv.get('iroas'), lambda x: f'{x:.2f}')}).")
             lo, hi = iv.get("iroas") or [None, None]
             if not target:
-                action = f"{label} works. It pays back if {m['iroas']:.2f} per 1 {cur} is more than your break-even."
+                action = f"{label} pays back if {m['iroas']:.2f} per 1 {cur} is more than your break-even."
             elif lo is not None and lo >= target:
                 action = f"Keep {label}. Even the low end of the return is above your break-even of {target:.2f}."
             elif hi is not None and hi < target:
-                action = (f"{label} works, but the return is below your break-even of {target:.2f}. "
+                action = (f"The return from {label} is below your break-even of {target:.2f}. "
                           "Lower the price or improve the campaign before you spend more.")
             else:
-                action = f"{label} works. The return can be above or below your break-even of {target:.2f}."
+                action = (f"The return can be above or below your break-even of {target:.2f}. "
+                          f"Do not scale {label} on this result alone.")
+        elif unused_target:
+            action = "Load the spend file. Then FOSIT can compare this result with the target in your plan."
         else:
-            action = f"{label} works. Add the spend file to see the cost per extra order."
+            action = "Add the spend file to see the cost per extra order."
     elif v == "negative":
         headline = f"{label}: sales were lower with the ads."
         action = "Check the data and where the ads ran before you act on this result. Ads seldom reduce sales."
-    elif v == "no_detectable_lift":
+    elif v == "no_detectable_lift" and has_target:
         headline = f"{label} did not cause enough extra sales to pay off."
         if cell.get("meaningful_effect"):
             detail.append(f"The test rules out {amount(kpi, cell['meaningful_effect'], cur)} or more, "
@@ -143,40 +175,73 @@ def _cell_answer(cell: dict, r: dict, c: dict) -> dict:
         if fade_days(c) is not None:     # a crossover misses part of any effect that outlasts its assumption (§14.5)
             action = (f"Do not spend more on {label} in this form. Before you stop it, find out how long its effect lasts. "
                       f"This test misses part of an effect that lasts longer than about {fade_days(c):g} days.")
+    elif v == "no_detectable_lift":
+        # The plan set no money target, so the test can rule out a size of effect, not a profit (§8).
+        headline = f"{label}: the test found no effect of the size it was built to see."
+        if cell.get("meaningful_effect"):
+            detail.append(f"The test rules out {amount(kpi, cell['meaningful_effect'], cur)} or more. A smaller effect is possible.")
+        action = f"The plan set no target, so the test cannot say if {label} pays off."
+        if unused_target:     # only in results made before 2026-12: such a read is now inconclusive (§8)
+            action = "Load the spend file. Then FOSIT can compare this result with the target in your plan."
+        floor = (iv.get("icpa") or [None, None])[0] if kpi == "orders" else None
+        ceiling = (iv.get("iroas") or [None, None])[1] if kpi == "revenue" else None
+        if fade_days(c) is not None:     # the crossover's estimate is low by design, so a cost floor from it would be too high (§14.5)
+            action = (f"Before you decide on {label}, find out how long its effect lasts. "
+                      f"This test misses part of an effect that lasts longer than about {fade_days(c):g} days.")
+        elif floor:
+            action = (f"If the ads work at all, one extra order cost about {money(floor, cur)} or more. "
+                      "Compare that with the value of one order to you.")
+        elif ceiling is not None and ceiling > 0:
+            action = (f"At most, each 1 {cur} of spend brought about {ceiling:.2f} {cur} of extra revenue. "
+                      "Compare that with your break-even.")
     else:
         fit_failed = any(not f["ok"] for f in cell.get("fit_checks", []) if f["kpi"] == kpi)
         if fit_failed:
             headline = f"{label}: the test cannot give an answer."
             detail = ["Before the test, the twin did not follow these markets closely enough."]
             action = "Do not use this result to decide. An analyst can look at the fit chart with you."
+        elif unused_target:
+            # The plan locked a target, and the read has no spend to apply it. FOSIT does not judge by another threshold (§8).
+            headline = f"{label}: the test cannot tell without the spend file."
+            detail.append("The range includes zero. Your plan set a target, and FOSIT needs the spend to use it.")
+            action = "Load the spend file. Then FOSIT can compare this result with the target in your plan."
         else:
             headline = f"{label}: the test cannot tell yet."
-            detail.append("The range includes zero, and also effects large enough to pay off.")
+            detail.append("The range includes zero, and also effects large enough to pay off." if has_target
+                          else "The range includes zero, and also effects of a useful size.")
             action = "Do not decide on this result alone. A longer test or a larger budget can give a clear answer."
     return {"id": cell["id"], "label": label, "verdict": v, "headline": headline, "detail": " ".join(detail), "action": action}
 
 
-def _h2h_answer(h: dict, r: dict, c: dict) -> dict | None:
+MARKETS_NOTE = ("The vendors ran in different markets, so each result is the vendor together with its markets. "
+                "FOSIT balanced the markets to keep the comparison fair.")
+
+
+def _h2h_answer(h: dict, r: dict, c: dict) -> dict:
     key = str(r["decision_level"])
     cur = c["currency"]
+    a, b = h["a_label"], h["b_label"]
     name = r["primary_metric"] if r["primary_metric"] in h["metrics"] else "delta_incremental_per_1000"
     m = h["metrics"].get(name)
     if not m or not m["intervals"].get(key):
         m = h["metrics"].get("delta_incremental_per_1000")
         name = "delta_incremental_per_1000"
-    if not m or not m["intervals"].get(key):
-        return None
+    if not m:                                       # a fair comparison is per 1,000 of spend, so it needs the spend file (§7.1)
+        return {"headline": f"FOSIT needs the spend file to compare {a} and {b}.",
+                "detail": "A fair comparison is per 1,000 of spend.", "winner": None}
+    if not m["intervals"].get(key):                 # a range with no end that the test can find (§7.2 step 5)
+        return {"headline": f"The test cannot tell if {a} or {b} is better.",
+                "detail": "The difference between them has no range that the test can measure.", "winner": None}
     lo, hi = m["intervals"][key]
-    a, b = h["a_label"], h["b_label"]
     lower_is_better = name in ("delta_icpa", "ratio_icpa")
     null = m.get("null", 0.0)
     if m["distinguishable"]:
         a_better = (hi < null) if lower_is_better else (lo > null)
         win, lose = (a, b) if a_better else (b, a)
         what = {"delta_icpa": "a lower cost per extra order", "ratio_icpa": "a lower cost per extra order",
-                "delta_iroas": "more extra revenue per $1"}.get(name, "more extra sales per $1,000")
+                "delta_iroas": f"more extra revenue per 1 {cur}"}.get(name, f"more extra sales per 1,000 {cur}")
         return {"headline": f"{win} did better than {lose}: {what}.",
-                "detail": "The difference is larger than chance can explain.", "winner": win}
+                "detail": "Chance alone seldom gives a difference this large.", "winner": win}
     return {"headline": f"The test cannot tell if {a} or {b} is better.",
             "detail": "Their ranges overlap. Do not pick a vendor on this result alone.", "winner": None}
 
@@ -188,7 +253,19 @@ def summary(r: dict, c: dict) -> dict:
     if len(pairs) == 1:
         out["head_to_head"] = _h2h_answer(pairs[0], r, c)
     if r.get("interim"):
-        out["notes"].append(f"This is an early read. The test ends on {day(r['window']['planned_end'])}. The numbers can change.")
+        # An early look is not the test (§11.1): the numbers show, but no cell gets an action and no vendor is named the winner.
+        end = day(r["window"]["planned_end"])
+        out["notes"].append(f"This is an early read. The test ends on {end}. The numbers can change.")
+        for cell in out["cells"]:
+            cell["action"] = f"Do not decide yet. Read the results again after {end}."
+        if out["head_to_head"]:
+            a, b = pairs[0]["a_label"], pairs[0]["b_label"]
+            out["head_to_head"] = {"headline": f"It is too early to compare {a} and {b}.",
+                                   "detail": f"Read the results again after {end}.", "winner": None}
+    if out["head_to_head"]:                 # METHODOLOGY §7.3: every report that compares cells carries this sentence
+        out["head_to_head"]["caveat"] = MARKETS_NOTE
+    elif r.get("head_to_head"):             # three or more cells: no single comparison answer, so it goes with the notes
+        out["notes"].append(MARKETS_NOTE)
     if fade_note(c):
         out["notes"].append(fade_note(c))
     return out
@@ -347,13 +424,13 @@ def results_payload(plan: dict, result: dict, names: dict | None = None, checks:
         m = cell["kpis"][result["primary_kpi"]]
         cells.append({"id": cell["id"], "label": cell["label"], "verdict": cell["verdict"], "reason": cell["verdict_reason"],
                       "n": cell["n_geos"], "spend": cell.get("spend"), "budget": cell["budget"],
-                      "meaningful": cell.get("meaningful_effect"), "kpis": {
+                      "meaningful": cell.get("meaningful_effect"), "basis": basis_kind(cell), "kpis": {
                           k: {kk: v[kk] for kk in ("incremental", "lift", "icpa", "iroas", "per_1000", "p_value", "observed",
                                                    "counterfactual", "pre_fit_nrmse", "pre_fit_limit", "pre_fit_period",
                                                    "intervals", "spend") if kk in v}
                           for k, v in cell["kpis"].items()},
                       "series": m["series"]})
-    p.update({"fingerprint": plan["hash"]["value"], "summary": result.get("summary") or summary(result, c),
+    p.update({"fingerprint": plan["hash"]["value"], "summary": summary(result, c),
               "groups": groups(c, plan.get("appendix"), names), "schedule": schedule_rows(c),
               "block_days": c.get("design", {}).get("block_days"), "washout_days": c.get("design", {}).get("washout_days"),
               "interim": result["interim"], "window": result["window"], "decision_level": result["decision_level"],

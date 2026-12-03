@@ -183,6 +183,8 @@ Weights table (which control markets make up each twin), λ chosen, the placebo 
 
 *(Built: an "The answer" card comes before everything else: one headline, one detail and one "What to do" per cell, and the vendor comparison, from `explain.summary`. The older "Bottom line" sentences show as "In numbers" at Full.)*
 
+*(Built 2026-12, after the first independent review.)* The answer's wording follows what the plan locked (METHODOLOGY §8). "Did not pay off" and "do not spend more" appear only when the plan locked a target and the read used it; otherwise the answer says that the test found no effect of the size it was built to see, and gives the cost per extra order that the range still allows. A positive result is never called "works": it "caused extra orders", with the cost per extra order and the extra revenue for each 1 of spend. An early read gives no action but "do not decide yet" and names no winner. Every comparison carries the sentence that the vendors ran in different markets. Verdict labels on the interactive page are "The ads caused extra sales" and "No effect of a useful size".
+
 ---
 
 ## Tooltip style guide

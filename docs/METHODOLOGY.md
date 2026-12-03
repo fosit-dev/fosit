@@ -214,6 +214,44 @@ The planned sensitivity barely moves on state data: the placebo range binds most
 
 Plans locked before this check existed (no `method.placebo_calibration`) are read exactly as locked, with plain conformal ranges, and the report says so.
 
+### 5.7 When the test period is not like the history
+
+> **In plain English:** FOSIT's own test panels have a future that looks like the past. A real test often runs into a season. We changed the test period on purpose and measured what the read does. False alarms stay rare and the ranges still cover the truth, but the best estimate moves: when sales everywhere rise during the test, a geo-cells read shows a little too much effect, and when they fall, a little too little.
+
+The calibration evidence above comes from `synthetic.make_panel`, a factor model whose test period is drawn the same way as its history. An independent review (docs/REVIEW.md) changed the panels and found estimates running high when a holiday-style surge fell in the test window. `validation/stress_study.py` repeats that with a paired design: a test is planned on the history only, so one plan serves the unchanged panel and every panel that differs only in the test window, and the difference is taken panel by panel.
+
+Setup: 250 metro areas, two cells, planned as the app plans (18 weeks of history, a 4-week test, a 1-week cooldown, 40 placebo cells), 200 panels. The surge starts on day 10 of the test, is full 10 days later, and has an amplitude of about N(0.4, 0.12) per market. The decline is its mirror image. The steps are lasting level changes of exp(N(0, 0.2)) in a tenth of the markets at a random date, which change the history too, so that arm is planned again. Mean ± standard error; in brackets, the difference from the unchanged panel on the same seed. In 53 of the 200 panels the planner could not size the top design (it cannot see a lift under 50%); those panels have no "planned MDE" entry, and the median planned MDE of the other 147 is 17.5%. (`calibration_study.py` puts 30% in place of a missing MDE, which is why it reports a higher median on the same panels; that study's figures are to be restated.)
+
+| Test period | No effect: estimate, as a share of the cell's sales | True lift 10%: error of the estimate | True lift 25% | True lift = planned MDE |
+|---|---|---|---|---|
+| unchanged | +0.29% ± 0.18 | +3.4% ± 2.5 | +1.3% ± 1.0 | +1.0% ± 2.2 |
+| surge | +1.60% ± 0.24 (**+1.32 ± 0.16**) | +15.6% ± 3.3 (**+12.2 ± 2.1**) | +6.2% ± 1.3 (**+4.9 ± 0.8**) | +9.8% ± 2.8 (**+8.8 ± 1.6**) |
+| decline | −1.03% ± 0.22 (**−1.32 ± 0.14**) | −8.8% ± 3.0 (**−12.2 ± 1.8**) | −3.6% ± 1.2 (**−4.9 ± 0.7**) | −7.7% ± 2.5 (**−8.6 ± 1.4**) |
+| level steps | −0.17% ± 0.19 (−0.45 ± 0.25) | −2.4% ± 2.6 (−5.7 ± 3.4) | −0.9% ± 1.1 (−2.2 ± 1.4) | +0.0% ± 2.3 (−0.6 ± 3.2) |
+
+With the ranges calibrated as a locked plan's are (the same 200 panels, unchanged and surge):
+
+| Test period | No effect: "positive" (nominal 5%) | Lift 10%: range covers the truth / "positive" | Lift 25% | Lift = planned MDE (plan aims at 80%) |
+|---|---|---|---|---|
+| unchanged | 5.2% | 94.0% / 70.5% | 98.5% / 98.5% | 95.9% / 89.8% |
+| surge | 3.8% | 96.5% / 65.0% | 98.0% / 96.0% | 98.0% / 87.1% |
+
+What this shows:
+
+- **The error is a fixed amount of sales, not a share of the effect.** The surge adds about 1.3% of the cell's sales to the estimate with or without a real effect, and the decline takes the same amount away. So it matters for small lifts (a true 10% reads as about 11%) and little for large ones.
+- **Why.** The geo-cells estimator removes the level difference between a cell and its twin with an additive fixed effect on raw sales (`core/fosit/ascm.py::_demean`). Before the test the twin's weighted donors sat 5.2% below the cell's level on average. A rise in every market's sales scales the cell's whole level but only the twin's weighted part, so the twin misses the rise on the gap: gap × rise ≈ 5.2% × 23% (the surge's average over the read window) ≈ 1.2% of sales. Across panels the product (gap × rise) and the surge's error correlate at +0.61, and the mirror-image decline flips the sign.
+- **The honesty checks hold.** False positives stay at the nominal rate and the calibrated ranges cover the truth at least as often as planned: placebo cells meet the same surge, so the ranges widen with it. Detection at the planned MDE is 87–90% against a planned 80%, so the planned MDE is not optimistic on these panels.
+- **Lasting level steps in a few markets** move the estimate little; the differences are within about two standard errors.
+
+What this means for a decision: a geo-cells result from a test that ran into a season the history does not have (a holiday peak, a sale, a slump) carries an extra error of about one twentieth of the market-wide change in sales, in the direction of that change. The national holdout and the vendor split work on indexed series (§13.3) and are not expected to have it; that is not yet measured. An indexed option for geo cells is a candidate change, to be decided on this harness. Until then this is a stated limitation (§15).
+
+```
+python validation/stress_study.py --seeds 200 --workers 6                         # point estimates, all four arms
+python validation/stress_study.py --seeds 200 --workers 6 --scenario surge --coverage --grid-scan
+```
+
+About 20 seconds a panel on one core (12 minutes for 200 panels on 6 cores). The second command also reports the comparison scan quoted in §7.2. `.github/workflows/validation.yml` runs the study on manual dispatch.
+
 ---
 
 ## 6. Business metrics
@@ -254,13 +292,15 @@ For every pair of cells $(a, b)$ and each KPI:
 
 The two cells share the same days, the same control pool, and the same national shocks, so their estimation errors are **correlated**. Treating them as independent would get the uncertainty of the difference wrong. Our approach keeps that correlation by permuting both cells **with the same time shift**:
 
-1. For each cell, compute residual series $\hat u^{a}(\tau_a)$ and $\hat u^{b}(\tau_b)$ over a grid of hypothesized effects (the refits from §5.2, reused at no extra cost. Each cell's refit depends only on its own hypothesis, because the donor pools are the shared control geos only).
+1. For each cell, compute residual series $\hat u^{a}(\tau_a)$ and $\hat u^{b}(\tau_b)$ over a grid of hypothesized effects. Each grid point is one more refit of the kind §5.2 uses, with λ fixed. Each cell's refit depends only on its own hypothesis, because the donor pools are the shared control geos only.
 2. For each pair $(\tau_a, \tau_b)$, compute the joint statistic
    $$S_{\text{joint}} = \max\left( \frac{|\sum_{\mathcal W} \hat u^a_t|}{\hat\sigma_a},\ \frac{|\sum_{\mathcal W} \hat u^b_t|}{\hat\sigma_b} \right)$$
    where $\hat\sigma$ is each series' full-sample residual SD (the same under every shift, so the scaling doesn't change the permutation logic).
 3. Apply the **same** permutation (circular shift $j$, or the same iid draw if the plan locks iid) to both residual series, recompute $S_{\text{joint}}$, and get $p(\tau_a, \tau_b)$ as in §5.1.
 4. Joint $(1-\alpha)$ region: $R = \{(\tau_a, \tau_b) : p > \alpha\}$.
-5. Interval for any comparison $f$ (Δ iROAS, Δ iCPA, ratio): $[\min_R f,\ \max_R f]$. Each cell's grid has 41 hypothesized effects spanning its 95% interval plus 25% on each side, so endpoints are accurate to about 1/40 of that span. Δ iCPA and the iCPA ratio are reported only if every point in the region has positive incremental orders for both cells. Implementation: `core/fosit/read.py::head_to_head`.
+5. Interval for any comparison $f$ (Δ iROAS, Δ iCPA, ratio): $[\min_R f,\ \max_R f]$. Each cell's grid starts with 41 hypothesized effects spanning its widest reported interval plus 25% on each side, so endpoints are accurate to about 1/40 of that span. **The region must close inside both grids.** The joint region is wider than each cell's own interval at the same level (on `examples/vendor_split`, 1.7 times as wide at 95%), so it can reach the grid's edge. When it does at the widest level, the grid grows on that side by 40 points at the same step, keeping its points, up to three times. A level whose region still reaches an edge, or a side where the cell's own interval has no end, gets **no interval** ("not defined") and no "distinguishable" call: a region cut off at the edge would print as a range that is narrower than the test supports. Δ iCPA and the iCPA ratio are reported only if every point in the region has positive incremental orders for both cells. Implementation: `core/fosit/read.py::head_to_head`, `core/fosit/conformal.py::extend_grid`.
+
+   *Correction (2026-12, from an independent review).* Until this change the grid never grew, and a region that reached its edge was read as if it ended there. The error ran one way: a range too narrow, so a false "distinguishable". On `examples/vendor_split` the 95% range of the difference in orders per 1,000 spent printed as 3.6 to 110.1; it is −10.0 to 110.1. Plans locked by the app or the skill (α = 0.10, with 90% and 95% reported) decide on the 90% region, which closed inside the first grid in all three shipped examples, so their decisions did not change. A plan with α = 0.05, or with 90% as its only reported level, decided on a region that could be cut off: `examples/vendor_split` at α = 0.05 said "distinguishable" and now says "not distinguishable". `tests/test_head_to_head.py` holds these cases. On 200 synthetic two-cell panels planned as the app plans (`validation/stress_study.py --coverage --grid-scan`), the 90% region reached the first grid's edge in 27 panels with no effect in either cell and in 82 with a 25% lift in one cell. The decision changed in none of the first and in 5 of the second (67.5% "distinguishable" before, 65.0% now): the old call pointed the right way there, but the test did not support it at the stated level.
 
 **Properties:** valid for all comparisons at once, preserves cross-cell correlation, and uses the same machinery as the per-cell results. Projection is **conservative**: intervals for the difference are somewhat wider than a test built for one specific difference. This is deliberate. FOSIT should be slow to declare a winner between two vendors.
 
@@ -286,9 +326,17 @@ The decision level $\alpha$ (default 0.10) and the **meaningful effect** $\delta
 | **Positive lift** | $\Delta_L > 0$ |
 | **Negative lift**, investigate | $\Delta_U < 0$ (unusual for ads. Check for data or leakage issues.) |
 | **No detectable lift** | $\Delta_L \le 0 \le \Delta_U$ **and** $\Delta_U < \delta^*$: any lift is too small to meet the target |
-| **Inconclusive** | $\Delta_L \le 0 \le \Delta_U$ **and** $\Delta_U \ge \delta^*$: the test can't rule out a worthwhile effect. **Or** a blocking honesty check failed ([§11](#11-honesty-checks-read)). |
+| **Inconclusive** | $\Delta_L \le 0 \le \Delta_U$ **and** $\Delta_U \ge \delta^*$: the test can't rule out a worthwhile effect. **Or** $\Delta_L \le 0 \le \Delta_U$ and $\delta^*$ is not defined (see "A locked target needs the spend" below). **Or** a blocking honesty check failed ([§11](#11-honesty-checks-read)). |
 
 Head-to-head verdict: "**{a} vs {b}: distinguishable**" if the Δ interval excludes zero, otherwise "**not distinguishable on this evidence**."
+
+**What the answer may say.** $\delta^*$ from a target is a statement about money; $\delta^*$ from the planned MDE is only the size of effect the test was built to see. So the answer in plain words (`core/fosit/explain.py`) says "did not pay off" and "do not spend more" for a "no detectable lift" only when the plan locked a target and the read used it. With the planned MDE as the basis it says that the test found no effect of that size, and gives the cost per extra order that the range still allows, for the reader to compare with their margin. A "positive" verdict is never worded as "works": extra orders are not yet a profit, so the answer shows the cost per extra order and, when the result has it, the extra revenue for each 1 of spend. Each cell's result records which basis was used (`meaningful_basis_kind`).
+
+**A locked target needs the spend.** A target gives $\delta^*$ only together with the cell's actual spend $S_k$. When the plan locked a target and the read has no spend for a cell (no spend file, or no spend rows for that cell), $\delta^*$ is **not defined** for that cell, and FOSIT does not put the planned MDE in its place. "Positive" and "negative" do not use $\delta^*$, so they stand. A range that includes zero is **inconclusive**, because "no detectable lift" needs $\Delta_U < \delta^*$. The read says so in a check row ("Worthwhile effect"), in the verdict's reason and in the answer, which asks for the spend file. Loading the spend file gives the verdict that the plan locked.
+
+*Why (decided 2026-12-03).* Until then the read used the planned MDE when the spend was missing, and did not say so. The planned MDE is a different threshold from the one the plan locked, and it can give a firmer verdict. Example: `examples/vendor_split` with a target iCPA of 60 locked. Vendor B's 90% range is −3,673 to 3,756 extra orders. With the spend file, $\delta^* = 200{,}000 / 60 = 3{,}333$ orders, below the top of the range, so the locked rule says "inconclusive". Without the spend file the old read compared with the planned MDE (5,445 orders) and said "no detectable lift": a firm "no" that the locked rule does not give. A verdict must not depend on which files were loaded, except to become less sure.
+
+**Early reads.** A read before the plan's end gets the normal verdict on the days it has (§11.1), but the answer in plain words gives no action other than "do not decide yet" and names no winner in a comparison. Repeated early looks raise the chance of a false "positive"; a rule for them is an open decision.
 
 **Multiplicity:** the plan names one **primary** metric (default: head-to-head Δ iCPA on orders, or Δ iROAS if revenue is primary). Everything else is labelled *secondary*. We don't adjust secondary intervals, and we say so.
 
@@ -306,7 +354,7 @@ KPI history, number of cells $K$ (default 2), excluded geos, per-cell share-of-n
 
 1. Compute per-geo features over the pre-period: KPI share of national, population, trend (last-4-weeks ÷ first-4-weeks), seasonality correlation with the national series, and revenue per order (if revenue exists).
 2. Sort eligible geos by KPI volume and form **strata** of $K+1$ adjacent geos (similar size).
-3. To build one candidate design: draw a target share per cell in $[s_{\min}, s_{\max}]$. Pick strata at random (weighted toward mid-sized geos with good individual fit). In each chosen stratum, **randomly** assign one geo to each cell and leave the rest in control. Stop when every cell reaches its target share.
+3. To build one candidate design: draw a target share per cell in $[s_{\min}, s_{\max}]$. Pick strata in a uniformly random order, skipping a stratum whose largest geo would push a cell past $s_{\max}$. In each chosen stratum, **randomly** assign one geo to each cell and leave the rest in control. Stop when every cell reaches its target share.
 4. Repeat with a seeded RNG (default 2,000 candidates). The seed is locked in the plan, so anyone can regenerate the same candidates.
 
 Randomizing within strata gives balance by construction and means **no one hand-picked the markets.** It also limits overfitting to noise in the pre-period.
@@ -349,7 +397,7 @@ After the user picks a design, FOSIT can randomly decide which label goes to whi
 
 For a design, each cell, each candidate duration $D$ (default options: 3, 4, 6, 8 weeks, plus cooldown):
 
-1. **Placebo windows:** choose start dates for windows of length $D$ + cooldown in the historical data, latest first, 7 days apart so each starts on the same weekday. Each window gets a pre-period before it. For each test length $D$ we use the longest pre-period, up to the planned one, that still leaves **6 weeks of history spare**, never shorter than 8 weeks. That gives up to 7 placebo windows. The trade-off is deliberate: more windows make the power estimate more reliable, a longer pre-period makes it more realistic, and a shorter simulated pre-period makes the MDE conservative (§5.5). The UI shows the history length behind each estimate. λ and the pre-period fit are computed once per window, because injecting an effect into the window doesn't change them.
+1. **Placebo windows:** choose start dates for windows of length $D$ + cooldown in the historical data, latest first, 7 days apart so each starts on the same weekday. Each window gets a pre-period before it. For each test length $D$ we use the longest pre-period, up to the planned one, that still leaves **6 weeks of history spare**, never shorter than 8 weeks. That gives 6 or 7 placebo windows for most files (the code allows up to 10 when the history is long). The trade-off is deliberate: more windows make the power estimate more reliable, a longer pre-period makes it more realistic, and a shorter simulated pre-period makes the MDE conservative (§5.5). The UI shows the history length behind each estimate. λ and the pre-period fit are computed once per window, because injecting an effect into the window doesn't change them.
 2. **Inject** a multiplicative lift $e$ into the cell's geos during the test portion of the window: $Y_{it} \leftarrow Y_{it}(1+e)$, with no lift during cooldown (conservative).
 3. **Run the full read pipeline** (ASCM + conformal p-value, §4–5) with **exactly** the estimator and $\alpha$ that will be locked for the real read. Power simulation never uses a shortcut estimator, so the MDE is honest about the real test.
 4. Detected = $p(0) \le \alpha$ and the estimate has the correct sign.
@@ -387,6 +435,7 @@ The total is about (shortlisted designs × cells × durations × effects × wind
 | **Spend balance** | Realized spend share within ±5 points of planned share, and each cell ≥ 90% of planned budget | Outside either bound | No (warn). iCPA/iROAS already use actual spend. |
 | **Early read** | The read misses at most 2 days of the planned window (data and read date), and every day with ads is in the data (§11.1) | Earlier | No. Report labelled **early read** and conformal windows truncated to available days. |
 | **History** | The sales file covers the plan's history period | The file starts late, but at least 8 weeks of the history remain (§11.1) | No (warn). The read uses the history the file has. |
+| **Worthwhile effect** | The plan locked a target iCPA or a break-even iROAS, and the read has each cell's spend to apply it (§8) | No spend for a cell | For that cell, a range that includes zero → **Inconclusive**. "Positive" and "negative" stand. |
 | **External shocks** | User confirms no other channel, promotion, pricing, or stock change differed across cells or vs. control | Not confirmed, or user describes a change (free text goes into the report) | No (warn) |
 
 Unknown-geo impressions (`geo_id = *`) count as **unverifiable**, not as leakage, and are shown separately.
@@ -639,7 +688,7 @@ The shipped example `examples/crossover_small` (about 100 orders a day, lift 1.5
 - **Linear budget response:** power-by-budget curves assume no saturation (§10.2).
 - **Lift % uncertainty:** treats the counterfactual total as fixed (§6).
 - **Short histories:** under 8 weeks of pre-period, fit and power estimates are unreliable. FOSIT warns but doesn't block.
-- **Holidays and promotions inside the test window:** fine if they hit treatment and control alike, which the external-shocks check asks about.
+- **A season inside the test window (geo cells, §5.7).** A market-wide rise or fall in sales during the test that the history does not have (a holiday peak, a sale, a slump) moves a geo-cells estimate by about one twentieth of that change, in its direction: with sales about 23% above normal over the read, about 1.3% of the cell's sales. False positives and coverage hold; the best estimate of a small lift is what moves. A change that hits only some markets is what the external-shocks check asks about.
 - **Out of scope for v1:** household-level holdouts, time-series-only reads without controls (for example, a past campaign that ran nationwide with no market held out), MMM (see README roadmap).
 - **National holdout:** the effect is measured in the holdout and applied to the campaign markets, which assumes the ads would have worked the same way there (§13.4).
 - **Crossover carryover (§14.3, §14.5).** Halves taking turns assumes that the ads' effect fades within days. Even then, its estimate of extra orders is about 20% low (2-week blocks); if the effect lasts longer than assumed, the estimate falls further, the range can miss the truth, and "no detectable lift" can be wrong. The low end of the range held in simulation. The read states the assumed half-life with every result but does not correct for it.

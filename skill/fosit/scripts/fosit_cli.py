@@ -632,7 +632,8 @@ def cmd_read(a) -> None:
     for ans in r["summary"]["cells"]:
         lines += [f"**{VERDICT[ans['verdict']]}. {ans['headline']}** {ans['detail']}", f"- What to do: {ans['action']}", ""]
     if r["summary"].get("head_to_head"):
-        lines += [f"**{r['summary']['head_to_head']['headline']}** {r['summary']['head_to_head']['detail']}", ""]
+        hh = r["summary"]["head_to_head"]
+        lines += [f"**{hh['headline']}** {hh['detail']}" + (f" _{hh['caveat']}_" if hh.get("caveat") else ""), ""]
     for note in r["summary"].get("notes", []):
         if not note.startswith("This is an early read"):      # the early-read line is already at the top
             lines += [f"_{note}_", ""]
@@ -649,7 +650,6 @@ def cmd_read(a) -> None:
                          f"{est} ({pct(r['decision_level'], 0)} range: "
                          f"{rng(m['intervals'].get(lv), lambda x: f'{x:,.2f}')}). "
                          f"{'Distinguishable from zero' if m['distinguishable'] else 'Not distinguishable on this evidence'}.")
-            lines.append("_The cells ran in different markets, so this compares vendor + markets; FOSIT balanced the markets at planning time._")
     lines += ["", "## Honesty checks", "", "| | Check | Detail |", "|---|---|---|"]
     lines += [f"| {s} | {t} | {d} |" for s, t, d in checks]
     lines += ["", "## Per cell", ""]

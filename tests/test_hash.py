@@ -11,7 +11,7 @@ import sys
 import unittest
 
 FIXTURE = os.path.join(os.path.dirname(__file__), "fixtures", "plan_example.fosit-plan.json")
-ONE_LINER = ("import json,hashlib,sys; c=json.load(open(sys.argv[1]))['commitment']; "
+ONE_LINER = ("import json,hashlib,sys; c=json.load(open(sys.argv[1],encoding='utf-8'))['commitment']; "
              "print(hashlib.sha256(json.dumps(c,sort_keys=True,separators=(',',':'),ensure_ascii=False).encode()).hexdigest())")
 
 

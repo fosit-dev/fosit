@@ -127,7 +127,10 @@ test("plans a vendor split with a no-CTV group, and reads the split example", as
   await page.getByLabel("No, nothing else changed differently").check();
   const answer = page.locator("section", { has: page.getByRole("heading", { name: "The answer" }) });
   await expect(answer.getByText(/Vendor A caused about/)).toBeVisible();
-  await expect(answer.getByText(/Vendor B did not cause enough extra sales to pay off/)).toBeVisible();
+  // the example's plan locked no target, so the answer rules out a size of effect, not a profit (METHODOLOGY §8)
+  await expect(answer.getByText(/Vendor B: the test found no effect of the size it was built to see/)).toBeVisible();
+  await expect(answer.getByText(/pay off|stop it/)).toHaveCount(0);
+  await expect(answer.getByText(/The vendors ran in different markets/)).toBeVisible();
   await expect(answer.getByText(/Vendor A did better than Vendor B/)).toBeVisible();
   await page.screenshot({ path: "test-results/s2-results.png", fullPage: true });
 });

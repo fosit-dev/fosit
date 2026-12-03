@@ -76,7 +76,11 @@ function AnswerCard({ s, r }: { s: Summary; r: ReadResult }) {
       {s.head_to_head && (
         <div className="answer-row">
           <span aria-hidden style={{ width: 12, height: 12, borderRadius: "50%", marginTop: 7, background: "var(--text)" }} />
-          <div><div className="head">{s.head_to_head.headline}</div><p className="muted" style={{ margin: "4px 0" }}>{s.head_to_head.detail}</p></div>
+          <div>
+            <div className="head">{s.head_to_head.headline}</div>
+            <p className="muted" style={{ margin: "4px 0" }}>{s.head_to_head.detail}</p>
+            {s.head_to_head.caveat && <p className="small muted" style={{ margin: "4px 0" }}>{s.head_to_head.caveat}</p>}
+          </div>
         </div>
       )}
       {r.cells.length > 0 && <p className="small muted" style={{ marginBottom: 0 }}>Download the interactive report below: it has a slider to test the value of an extra order, and charts to explore.</p>}
@@ -142,7 +146,7 @@ export function ReadResults({ r, plan, names }: Props) {
               </table></div>
             </div>
           ))}
-          <p className="small muted">The cells ran in different markets, so this compares vendor + markets. FOSIT balanced the markets to keep it fair, and its head-to-head ranges are deliberately cautious about naming a winner.</p>
+          <p className="small muted">These ranges are deliberately cautious about naming a winner. "Not defined" means that the test could not find an end of the range.</p>
         </section>
       )}
 

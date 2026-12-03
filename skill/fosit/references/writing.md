@@ -28,8 +28,10 @@ Read this before you write a plan summary, a results explanation or an email. FO
 | return per $1 (iROAS) | extra revenue ÷ spend | ROAS (that is a different number) |
 | held-out markets | markets with no ads during the test | dark markets, control (in holdout designs) |
 | control markets | markets with no test ads in a geo cells test | holdout (in a cells design) |
-| the test cannot tell | the range includes zero and effects that pay off | inconclusive (except as the verdict name), failed |
-| not enough effect to pay off | the test rules out an effect that pays off | no lift, failed |
+| the test cannot tell | the range includes zero and effects of a useful size | inconclusive (except as the verdict name), failed |
+| not enough effect to pay off | the plan locked a target, and the test rules out an effect that reaches it | no lift, failed |
+| no effect of the size the test was built to see | the plan locked no target, and the test rules out the planned detectable lift | did not pay off, does not work, stop it |
+| caused extra orders | the whole range of extra orders is above zero | works, won (extra orders are not yet a profit) |
 | early read | a read before the planned end | interim (except for analysts) |
 | fingerprint | the code that locks the plan | hash (except for analysts) |
 | block | one 2- or 4-week period in a crossover test | phase, flight |
@@ -39,8 +41,8 @@ Explain a word the first time you use it, in one short sentence. After that, use
 ## Examples
 
 **Leader (brief).**
-> Vendor A works. It brought about 1,240 extra orders at about $40 each (range $27 to $56).
-> Vendor B also works, but its cost is not clear: $60 to $1,300 per extra order.
+> Vendor A brought about 1,240 extra orders at about $40 each (range $27 to $56).
+> Vendor B also brought extra orders, but its cost is not clear: $60 to $1,300 per extra order.
 > The test cannot tell which vendor is better.
 > **What to do:** Keep Vendor A. Give Vendor B a second, longer test before you spend more.
 

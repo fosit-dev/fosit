@@ -11,7 +11,13 @@ permissions:
 
 jobs:
   python-core:
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        # Windows too: the documented fingerprint check and the files' line endings must hold where an advertiser's or a
+        # vendor's analyst is most likely to run them.
+        os: [ubuntu-24.04, windows-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7

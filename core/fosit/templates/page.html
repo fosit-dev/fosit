@@ -294,8 +294,8 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape") closePop()
 const DESIGN_NAME = { cells: "Geo test: each vendor in its own markets", holdout: "National campaign with a no-ads holdout",
   split: "Vendors split the country, with a no-CTV holdout", crossover: "Two halves take turns with the ads" };
 const VERDICT = {
-  positive: { icon: "✓", label: "The ads worked", tone: "good" },
-  no_detectable_lift: { icon: "–", label: "Not enough effect to pay off", tone: "neutral" },
+  positive: { icon: "✓", label: "The ads caused extra sales", tone: "good" },
+  no_detectable_lift: { icon: "–", label: "No effect of a useful size", tone: "neutral" },
   inconclusive: { icon: "?", label: "The test cannot tell", tone: "neutral" },
   negative: { icon: "!", label: "Sales were lower: check", tone: "bad" },
 };
@@ -464,7 +464,8 @@ function answerCard() {
         c.action ? el("div", { class: "todo" }, el("b", {}, "What to do: "), c.action) : null)));
   });
   if (s.head_to_head) body.push(el("div", { class: "answer" }, el("span", { class: "dot", style: { background: "var(--ink)" } }),
-    el("div", {}, el("div", { class: "head" }, s.head_to_head.headline), el("p", { class: "muted" }, s.head_to_head.detail))));
+    el("div", {}, el("div", { class: "head" }, s.head_to_head.headline), el("p", { class: "muted" }, s.head_to_head.detail),
+      s.head_to_head.caveat ? el("p", { class: "small muted" }, s.head_to_head.caveat) : null)));
   body.push(el("p", { class: "tiny g" }, "Words with a dotted line have a short meaning. Select them. Examples: ", term("twin", "twin"), ", ", term("range", "range"), ", ", term("extra orders", "extra"), "."));
   return card("The answer", null, ...body);
 }

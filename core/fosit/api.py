@@ -75,7 +75,7 @@ def load_history(csv_text: str, geo_unit: str = "custom") -> dict:
 
 def sample_history(end: str, seed: int = 2026) -> str:
     """CSV text of clearly-synthetic sample data on real CBSA codes, ending on `end` (YYYY-MM-DD)."""
-    return synthetic.sample_cbsa_history(geo_attributes("cbsa"), end, seed=seed).to_csv(index=False)
+    return synthetic.sample_cbsa_history(geo_attributes("cbsa"), end, seed=seed).to_csv(index=False, lineterminator="\n")
 
 
 def aggregate_orders(csv_text: str, geo_unit: str, mapping_text: str | None = None) -> dict:
@@ -87,7 +87,7 @@ def aggregate_orders(csv_text: str, geo_unit: str, mapping_text: str | None = No
     else:
         zip_map = orders.shipped_zip_map(geo_unit)
     long, issues = orders.aggregate_orders(csv_text, zip_map)
-    return _clean({"ok": long is not None, "csv": long.to_csv(index=False) if long is not None else None,
+    return _clean({"ok": long is not None, "csv": long.to_csv(index=False, lineterminator="\n") if long is not None else None,
                    "issues": [i.to_dict() for i in issues]})
 
 

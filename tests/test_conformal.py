@@ -88,6 +88,40 @@ class IntervalsAndJoint(unittest.TestCase):
         self.assertLessEqual(lo, 0)
         self.assertGreaterEqual(hi, 0)
 
+    def test_a_grid_grows_without_moving_its_points(self):
+        """§7.2 step 5: the comparison grows a grid when the joint region reaches its edge."""
+        from fosit import ascm
+        lam, _ = ascm.select_lambda(self.y1, self.Y0, 70)
+        g = C.cell_grid(self.y1, self.Y0, self.n_post, lam, -2, 8, n=11)
+        big = C.extend_grid(g, self.y1, self.Y0, self.n_post, lam, below=3, above=5)
+        self.assertEqual(len(big.taus), 19)
+        np.testing.assert_allclose(np.diff(big.taus), 1.0)
+        np.testing.assert_allclose(big.taus[3:14], g.taus)
+        np.testing.assert_array_equal(big.sums[3:14], g.sums)
+        np.testing.assert_array_equal(big.sigma[3:14], g.sigma)
+        whole = C.cell_grid(self.y1, self.Y0, self.n_post, lam, -5, 13, n=19)       # the same points made in one go
+        np.testing.assert_allclose(big.sums, whole.sums)
+        self.assertIs(C.extend_grid(g, self.y1, self.Y0, self.n_post, lam).taus.shape[0], 11)
+
+    def test_joint_p_values_row_by_row_equal_the_whole_array(self):
+        from fosit import ascm
+        lam, _ = ascm.select_lambda(self.y1, self.Y0, 70)
+        ga = C.cell_grid(self.y1, self.Y0, self.n_post, lam, -2, 8, n=9)
+        gb = C.cell_grid(self.y1, self.Y0, self.n_post, lam, -4, 6, n=7)
+        A, B = np.abs(ga.sums) / ga.sigma[:, None], np.abs(gb.sums) / gb.sigma[:, None]
+        M = np.maximum(A[:, None, :], B[None, :, :])
+        whole = np.mean(M >= M[:, :, :1] - C._TIE_TOL * max(1.0, float(M.max())), axis=2)
+        np.testing.assert_array_equal(C.joint_p_values(ga, gb), whole)
+
+    def test_a_region_at_the_edge_is_noticed(self):
+        region = np.zeros((4, 5), bool)
+        region[1:3, 1:4] = True
+        self.assertEqual(C.edges_touched(region), (False, False, False, False))
+        region[0, 2] = True
+        self.assertEqual(C.edges_touched(region), (True, False, False, False))
+        region[2, 4] = True
+        self.assertEqual(C.edges_touched(region), (True, False, False, True))
+
     def test_project_empty_region(self):
         lo, hi = C.project(np.zeros((3, 3), bool), np.arange(3.0), np.arange(3.0), lambda a, b: a - b)
         self.assertTrue(np.isnan(lo) and np.isnan(hi))

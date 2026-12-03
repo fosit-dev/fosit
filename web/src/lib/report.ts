@@ -67,7 +67,10 @@ export function reportPdf({ plan, result: r, checks, mismatch, recomputed, shock
       w.para(latin(a.detail), { size: 10 });
       if (a.action) w.para(latin(`What to do: ${a.action}`), { size: 10 });
     }
-    if (r.summary.head_to_head) w.para(latin(`${r.summary.head_to_head.headline} ${r.summary.head_to_head.detail}`), { size: 10.5, bold: true });
+    if (r.summary.head_to_head) {
+      w.para(latin(`${r.summary.head_to_head.headline} ${r.summary.head_to_head.detail}`), { size: 10.5, bold: true });
+      if (r.summary.head_to_head.caveat) w.para(latin(r.summary.head_to_head.caveat), { size: 9.5 });
+    }
     for (const n of r.summary.notes.filter((x) => !x.startsWith("This is an early read"))) w.para(latin(n), { size: 9.5, color: [138, 83, 0] });
   }
 
@@ -112,7 +115,7 @@ export function reportPdf({ plan, result: r, checks, mismatch, recomputed, shock
         w.row(latin(h2hLabel(name, h.kpi)), latin(iv ? `${h2hValue(name, m.estimate, cur, h.kpi)} (${pct(r.decision_level, 0)} range ${rangeText(iv, (x) => h2hValue(name, x, cur, h.kpi))}): ${m.distinguishable ? "distinguishable" : "not distinguishable"}` : m.note));
       }
     }
-    w.para("The cells ran in different markets, so differences reflect vendor + markets. Markets were balanced at planning time; these ranges are deliberately cautious.", { size: 8.5, color: [90, 95, 110] });
+    w.para("These ranges are deliberately cautious about naming a winner. \"Not defined\" means that the test could not find an end of the range.", { size: 8.5, color: [90, 95, 110] });
   }
 
   w.heading("How this was computed");

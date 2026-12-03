@@ -192,14 +192,42 @@ class CellGrid:
     sigma: np.ndarray          # (G,) full-sample residual SD under each hypothesis
 
 
-def cell_grid(y1, Y0, n_post, lam, low, high, n=41, fixed_effects=True, perms: Permutations = BLOCK) -> CellGrid:
-    taus = np.linspace(low, high, n)
+def _grid_rows(taus, y1, Y0, n_post, lam, fixed_effects, perms) -> tuple[np.ndarray, np.ndarray]:
     sums, sig = [], []
     for t in taus:
         u = null_residuals(y1, Y0, n_post, float(t), lam, fixed_effects)
         sums.append(perms.window_sums(u, n_post))
         sig.append(float(np.std(u)) or 1.0)
-    return CellGrid(taus, np.array(sums), np.array(sig))
+    return np.array(sums), np.array(sig)
+
+
+def cell_grid(y1, Y0, n_post, lam, low, high, n=41, fixed_effects=True, perms: Permutations = BLOCK) -> CellGrid:
+    taus = np.linspace(low, high, n)
+    sums, sig = _grid_rows(taus, y1, Y0, n_post, lam, fixed_effects, perms)
+    return CellGrid(taus, sums, sig)
+
+
+def extend_grid(grid: CellGrid, y1, Y0, n_post, lam, below: int = 0, above: int = 0, fixed_effects=True,
+                perms: Permutations = BLOCK) -> CellGrid:
+    """The same grid with `below` more points under it and `above` more over it, at the same step (§7.2 step 5).
+
+    The existing points are kept as they are, so a result that did not reach the old edge cannot change."""
+    step = float(grid.taus[1] - grid.taus[0])
+    lows = grid.taus[0] - step * np.arange(below, 0, -1)
+    highs = grid.taus[-1] + step * np.arange(1, above + 1)
+    parts = [(grid.taus, grid.sums, grid.sigma)]
+    if below:
+        parts.insert(0, (lows, *_grid_rows(lows, y1, Y0, n_post, lam, fixed_effects, perms)))
+    if above:
+        parts.append((highs, *_grid_rows(highs, y1, Y0, n_post, lam, fixed_effects, perms)))
+    return CellGrid(np.concatenate([p[0] for p in parts]), np.vstack([p[1] for p in parts]), np.concatenate([p[2] for p in parts]))
+
+
+def edges_touched(region: np.ndarray) -> tuple[bool, bool, bool, bool]:
+    """Whether a joint region reaches the grid's edge: (a low, a high, b low, b high).
+
+    A region that reaches an edge may go on past it, so a bound read from it is not a bound (§7.2 step 5)."""
+    return bool(region[0].any()), bool(region[-1].any()), bool(region[:, 0].any()), bool(region[:, -1].any())
 
 
 def joint_p_values(a: CellGrid, b: CellGrid) -> np.ndarray:
@@ -212,9 +240,12 @@ def joint_p_values(a: CellGrid, b: CellGrid) -> np.ndarray:
     """
     A = np.abs(a.sums) / a.sigma[:, None]
     B = np.abs(b.sums) / b.sigma[:, None]
-    M = np.maximum(A[:, None, :], B[None, :, :])
-    tol = _TIE_TOL * max(1.0, float(M.max()))
-    return np.mean(M >= M[:, :, :1] - tol, axis=2)
+    tol = _TIE_TOL * max(1.0, float(A.max()), float(B.max()))
+    out = np.empty((len(A), len(B)))
+    for i in range(len(A)):         # one row of a at a time: a grown grid then needs no (G_a, G_b, T) array (the browser's memory is small)
+        M = np.maximum(A[i][None, :], B)
+        out[i] = np.mean(M >= M[:, :1] - tol, axis=1)
+    return out
 
 
 def project(region: np.ndarray, a_vals: np.ndarray, b_vals: np.ndarray, f) -> tuple[float, float]:

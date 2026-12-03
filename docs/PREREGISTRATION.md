@@ -37,7 +37,7 @@ This runs in your browser using the built-in Web Crypto API. You can reproduce i
 # for FOSIT plans: keys are ASCII, and the schema keeps every number an integer or
 # a decimal between 0.0001 and 1e15, where Python and RFC 8785 number formatting
 # agree. tests/test_hash.py checks this against a full RFC 8785 implementation.
-python3 -c "import json,hashlib,sys; c=json.load(open(sys.argv[1]))['commitment']; \
+python3 -c "import json,hashlib,sys; c=json.load(open(sys.argv[1],encoding='utf-8'))['commitment']; \
 print(hashlib.sha256(json.dumps(c,sort_keys=True,separators=(',',':'),ensure_ascii=False).encode()).hexdigest())" plan.fosit-plan.json
 ```
 

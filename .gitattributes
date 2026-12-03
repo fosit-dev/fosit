@@ -1,0 +1,8 @@
+# One line ending everywhere. The engine fingerprint (web/scripts/build_core_bundle.py) is a hash of the files under core/,
+# and a plan's fingerprint is checked byte for byte, so a Windows checkout must hold the same bytes as any other.
+* text=auto eol=lf
+*.png binary
+*.webp binary
+*.zip binary
+*.skill binary
+*.pdf binary

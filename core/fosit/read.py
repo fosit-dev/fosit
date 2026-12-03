@@ -16,12 +16,14 @@ import pandas as pd
 
 from . import conformal
 from .estimate import CellEstimate, CellSeries, cell_series, estimate
+from .explain import TARGET_KINDS
 from .holdout import estimate_holdout
 from .placebo import calibrate, placebo_errors
 from .panel import Panel
 from .spend import SpendData, leakage
 
-H2H_GRID = 41
+H2H_GRID = 41       # points in each cell's first grid for the comparison (§7.2 step 5)
+H2H_GROW_ROUNDS = 3 # times a grid may grow by H2H_GRID - 1 points on a side when the joint region reaches its edge
 LATE_DAYS_OK = 2    # §11.1: a read that misses at most this many days at the end of the window still counts as final
 MIN_PRE_DAYS = 56   # §11.1: history may start late if at least 8 weeks remain before the test
 
@@ -118,8 +120,49 @@ def business_metrics(est: CellEstimate, kpi: str, spend: float | None, levels) -
     return out
 
 
-def verdict(est: CellEstimate, level: float, meaningful: float | None, fit_ok: bool) -> tuple[str, str]:
-    """§8: positive / negative / no detectable lift / inconclusive, with the reason in plain English."""
+def meaningful_effect(dec: dict, primary: str, spend: float | None, planned_mde: float | None,
+                      counterfactual: float) -> tuple[float | None, str, str | None]:
+    """§8: the smallest effect worth having, a note in words, and the basis that was used for it.
+
+    A target that the plan locked is never replaced. It needs the cell's spend, and without the spend there is no
+    threshold (None): a range that includes zero is then inconclusive, and `basis_check` says why."""
+    locked = dec.get("meaningful_effect_basis")
+    if locked == "target_icpa":
+        if primary == "orders" and dec.get("target_icpa") and spend:
+            return spend / float(dec["target_icpa"]), f"orders needed to reach the target iCPA of {dec['target_icpa']}", "target_icpa"
+        return None, "", None
+    if locked == "breakeven_iroas":
+        if primary == "revenue" and dec.get("breakeven_iroas") and spend:
+            return (spend * float(dec["breakeven_iroas"]), f"revenue needed to reach the break-even iROAS of {dec['breakeven_iroas']}",
+                    "breakeven_iroas")
+        return None, "", None
+    if planned_mde:
+        return float(planned_mde) * counterfactual, f"the planned minimum detectable lift of {float(planned_mde):.1%}", "planned_mde"
+    return None, "", None
+
+
+def target_unused(dec: dict, basis_kind: str | None) -> bool:
+    """True when the plan locked a money target and the read could not apply it to this cell (§8)."""
+    locked = dec.get("meaningful_effect_basis")
+    return locked in TARGET_KINDS and basis_kind != locked
+
+
+def basis_check(dec: dict, cells_out: list[dict]) -> dict | None:
+    """§8, §11: say so when the read could not apply the target that the plan locked."""
+    names = [cell["label"] for cell in cells_out if target_unused(dec, cell.get("meaningful_basis_kind"))]
+    if not names:
+        return None
+    what = "target cost per extra order" if dec.get("meaningful_effect_basis") == "target_icpa" else "break-even return"
+    return {"id": "basis", "title": "Worthwhile effect", "status": "warn", "blocking": False,
+            "detail": (f"The plan locked a {what}. FOSIT needs the spend to apply it, and this read has no spend for "
+                       f"{', '.join(names)}. FOSIT does not put another threshold in its place. "
+                       "So a result whose range includes zero is inconclusive. Load the spend & delivery file.")}
+
+
+def verdict(est: CellEstimate, level: float, meaningful: float | None, fit_ok: bool, needs_spend: bool = False) -> tuple[str, str]:
+    """§8: positive / negative / no detectable lift / inconclusive, with the reason in plain English.
+
+    `needs_spend`: the plan locked a target that the read could not apply, so there is no threshold (`target_unused`)."""
     lo, hi = est.incremental_interval(level)
     pct = f"{level:.0%}"
     if not fit_ok:
@@ -128,34 +171,68 @@ def verdict(est: CellEstimate, level: float, meaningful: float | None, fit_ok: b
         return "positive", f"The {pct} range of incremental results is entirely above zero."
     if hi < 0:
         return "negative", f"The {pct} range is entirely below zero. That's unusual for advertising: check the data and the leakage check."
+    if meaningful is None and needs_spend:
+        return "inconclusive", (f"The {pct} range includes zero. The plan's target needs the spend file, so the test cannot say "
+                                "if it rules out a worthwhile effect.")
     if meaningful is None:
         return "inconclusive", f"The {pct} range includes zero, and the plan has no threshold for a worthwhile effect."
     if hi < meaningful:
         return "no_detectable_lift", (f"The {pct} range includes zero, and even its top ({hi:,.0f}) is below the {meaningful:,.0f} "
-                                      "needed to be worthwhile, so we can rule out an effect that would pay off.")
-    return "inconclusive", (f"The {pct} range includes zero but also effects up to {hi:,.0f}, above the {meaningful:,.0f} needed to be "
-                            "worthwhile. The test can't tell either way.")
+                                      "set as a worthwhile effect, so the test rules out an effect of that size.")
+    return "inconclusive", (f"The {pct} range includes zero but also effects up to {hi:,.0f}, above the {meaningful:,.0f} set as a "
+                            "worthwhile effect. The test can't tell either way.")
 
 
-def _grid_for(series: CellSeries, est: CellEstimate, perms, fixed_effects: bool) -> conformal.CellGrid:
+def _grid_for(series: CellSeries, est: CellEstimate, perms, fixed_effects: bool) -> tuple[conformal.CellGrid, tuple[bool, bool]]:
+    """A cell's first grid for the comparison, and whether its own range is open below or above.
+
+    The grid starts as the cell's widest range plus a quarter of its width on each side. The joint region is wider than
+    that at the same level, so `head_to_head` grows the grid when the region reaches an edge. A side where the cell's own
+    range has no end can never close: it is not grown, and the comparison at that level is reported as not defined."""
     lo, hi = est.intervals[max(est.intervals)]
+    open_ends = (not math.isfinite(lo), not math.isfinite(hi))
     resid_sd = float(np.std((est.observed - est.counterfactual)[: est.n_pre]))
     scale = max(resid_sd / math.sqrt(est.n_post), 1e-9)
     lo = lo if math.isfinite(lo) else est.att - 8 * scale
     hi = hi if math.isfinite(hi) else est.att + 8 * scale
     pad = 0.25 * (hi - lo)
     return conformal.cell_grid(series.y1, series.Y0, series.n_post, est.lam, lo - pad, hi + pad,
-                               n=H2H_GRID, fixed_effects=fixed_effects, perms=perms)
+                               n=H2H_GRID, fixed_effects=fixed_effects, perms=perms), open_ends
 
 
-def head_to_head(a: dict, b: dict, kpi: str, levels, decision_level: float) -> dict:
-    """§7.2: joint conformal region for two cells, projected onto each comparison."""
-    ga, gb = a["grid"], b["grid"]
+def _grow(w: dict, below: bool, above: bool, perms, fixed_effects: bool) -> bool:
+    """Grow one cell's grid on the sides its region reached. False when nothing can grow (the cell's own range is open there)."""
+    below, above = below and not w["open_ends"][0], above and not w["open_ends"][1]
+    if not (below or above):
+        return False
+    s, more = w["series"], H2H_GRID - 1
+    w["grid"] = conformal.extend_grid(w["grid"], s.y1, s.Y0, s.n_post, w["grid_lam"], more if below else 0, more if above else 0,
+                                      fixed_effects=fixed_effects, perms=perms)
+    return True
+
+
+def head_to_head(a: dict, b: dict, kpi: str, levels, decision_level: float, perms=conformal.BLOCK, fixed_effects: bool = True) -> dict:
+    """§7.2: joint conformal region for two cells, projected onto each comparison.
+
+    The region must close inside both grids. While it reaches an edge at the widest level, the grid grows on that side
+    (same step, old points kept). A level whose region still reaches an edge gets no range: a cut-off range would look
+    more certain than the test is."""
     ea, eb = a["est"], b["est"]
-    inc_a, inc_b = ga.taus * ea.scale, gb.taus * eb.scale   # a holdout's scale is negative (§13.4); the grids map the same way
     sa, sb = a["spend"], b["spend"]
-    p = conformal.joint_p_values(ga, gb)
-    out = {"a": a["id"], "b": b["id"], "kpi": kpi, "metrics": {}, "grid_points": H2H_GRID}
+    widest = round(1 - max(levels), 12)
+    for grown in range(H2H_GROW_ROUNDS + 1):
+        p = conformal.joint_p_values(a["grid"], b["grid"])
+        a_lo, a_hi, b_lo, b_hi = conformal.edges_touched(p > widest)
+        if not (a_lo or a_hi or b_lo or b_hi) or grown == H2H_GROW_ROUNDS:
+            break
+        grew_a = _grow(a, a_lo, a_hi, perms, fixed_effects) if "series" in a else False
+        grew_b = _grow(b, b_lo, b_hi, perms, fixed_effects) if "series" in b else False
+        if not (grew_a or grew_b):
+            break
+    ga, gb = a["grid"], b["grid"]
+    inc_a, inc_b = ga.taus * ea.scale, gb.taus * eb.scale   # a holdout's scale is negative (§13.4); the grids map the same way
+    out = {"a": a["id"], "b": b["id"], "kpi": kpi, "metrics": {}, "grid_points": int(max(len(ga.taus), len(gb.taus))),
+           "grid_extended": bool(max(len(ga.taus), len(gb.taus)) > H2H_GRID)}
     have_spend = bool(sa and sb and sa > 0 and sb > 0)
 
     def positive_only(f):
@@ -175,16 +252,20 @@ def head_to_head(a: dict, b: dict, kpi: str, levels, decision_level: float) -> d
             metrics["delta_iroas"] = (lambda x, y: x / sa - y / sb, ea.incremental / sa - eb.incremental / sb, 0.0)
     metrics["delta_incremental"] = (lambda x, y: x - y, ea.incremental - eb.incremental, 0.0)
 
+    regions = {lv: p > round(1 - lv, 12) for lv in levels}
+    cut_off = {lv: any(conformal.edges_touched(region)) for lv, region in regions.items()}
+    out["open_levels"] = [str(lv) for lv in levels if cut_off[lv]]
     for name, (f, point, null) in metrics.items():
         m = {"estimate": _num(point) if point is not None else None, "null": null, "intervals": {}}
         for lv in levels:
-            region = p > round(1 - lv, 12)
-            lo, hi = conformal.project(region, inc_a, inc_b, f)
-            defined = math.isfinite(lo) and math.isfinite(hi)
+            lo, hi = conformal.project(regions[lv], inc_a, inc_b, f)
+            defined = math.isfinite(lo) and math.isfinite(hi) and not cut_off[lv]
             m["intervals"][str(lv)] = [_num(lo), _num(hi)] if defined else None
         iv = m["intervals"].get(str(decision_level))
         m["distinguishable"] = None if iv is None else bool(iv[0] > null or iv[1] < null)
         m["note"] = ("" if iv is not None else
+                     "Not defined: the range of the difference has no end that the test can find. The test cannot tell the cells apart."
+                     if cut_off.get(decision_level) else
                      "Not defined: at least one cell can't be distinguished from zero incremental orders. Compare incremental orders per 1,000 instead.")
         out["metrics"][name] = m
     return out
@@ -306,22 +387,14 @@ def run_read(panel: Panel, commitment: dict, spend: SpendData | None, today: str
         pest = work[(primary, cid)]["est"]
         spend_k = work[(primary, cid)]["spend"]
         dec = c["decision"]
-        meaningful, basis_note = None, ""
-        test_cf = pest.test_counterfactual(test_days)
-        if dec["meaningful_effect_basis"] == "target_icpa" and primary == "orders" and dec.get("target_icpa") and spend_k:
-            meaningful = spend_k / float(dec["target_icpa"])
-            basis_note = f"orders needed to reach the target iCPA of {dec['target_icpa']}"
-        elif dec["meaningful_effect_basis"] == "breakeven_iroas" and primary == "revenue" and dec.get("breakeven_iroas") and spend_k:
-            meaningful = spend_k * float(dec["breakeven_iroas"])
-            basis_note = f"revenue needed to reach the break-even iROAS of {dec['breakeven_iroas']}"
-        elif planned_mde.get(cid):
-            meaningful = float(planned_mde[cid]) * test_cf
-            basis_note = f"the planned minimum detectable lift of {float(planned_mde[cid]):.1%}"
-        v, why = verdict(pest, decision_level, meaningful, all(f["ok"] for f in fit_checks if f["kpi"] == primary))
+        meaningful, basis_note, basis_kind = meaningful_effect(dec, primary, spend_k, planned_mde.get(cid),
+                                                               pest.test_counterfactual(test_days))
+        v, why = verdict(pest, decision_level, meaningful, all(f["ok"] for f in fit_checks if f["kpi"] == primary),
+                         target_unused(dec, basis_kind))
         leak = leakage(spend, cid, plan_geos, set(c["control"]["geo_ids"]), set(c["excluded"]["geo_ids"])) if spend else None
         cells_out.append({"id": cid, "label": cell["label"], "budget": budgets[cid], "spend": spend_k, "n_geos": len(plan_geos[cid]),
                           "kpis": kpi_out, "verdict": v, "verdict_reason": why,
-                          "meaningful_effect": meaningful, "meaningful_basis": basis_note,
+                          "meaningful_effect": meaningful, "meaningful_basis": basis_note, "meaningful_basis_kind": basis_kind,
                           "fit_checks": fit_checks, "leakage": leak})
 
     h2h = []
@@ -330,13 +403,15 @@ def run_read(panel: Panel, commitment: dict, spend: SpendData | None, today: str
             grids = {}
             for cell in c["cells"]:
                 w = work[(kpi, cell["id"])]
-                w["grid"] = _grid_for(w["series"], w["est"].index if holdout else w["est"], perms, fixed_effects)
+                grid_est = w["est"].index if holdout else w["est"]
+                w["grid"], w["open_ends"] = _grid_for(w["series"], grid_est, perms, fixed_effects)
+                w["grid_lam"] = grid_est.lam
                 grids[cell["id"]] = w
                 step += 1
                 if progress:
                     progress({"stage": "head_to_head", "done": step, "total": total_steps})
             for a, b in combinations(c["cells"], 2):
-                h = head_to_head(grids[a["id"]], grids[b["id"]], kpi, levels, decision_level)
+                h = head_to_head(grids[a["id"]], grids[b["id"]], kpi, levels, decision_level, perms, fixed_effects)
                 h["a_label"], h["b_label"] = a["label"], b["label"]
                 h2h.append(h)
 
@@ -345,6 +420,9 @@ def run_read(panel: Panel, commitment: dict, spend: SpendData | None, today: str
     hist = history_check(d, pre_start, pre_missing)
     if hist:
         checks.append(hist)
+    basis = basis_check(c["decision"], cells_out)
+    if basis:
+        checks.append(basis)
     result = {
         "ok": True, "interim": interim, "design": "national_holdout" if holdout else "geo_cells",
         "window": {"pre_start": pre_start.strftime("%Y-%m-%d"), "pre_end": d["pre_end"], "start": d["test_start"],

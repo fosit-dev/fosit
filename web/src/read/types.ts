@@ -51,11 +51,17 @@ export type CellResult = {
   verdict_reason: string;
   meaningful_effect: number | null;
   meaningful_basis: string;
+  /** What the result was compared with (METHODOLOGY §8); absent in results from before FOSIT recorded it. */
+  meaningful_basis_kind?: "target_icpa" | "breakeven_iroas" | "planned_mde" | null;
   leakage: null | { impressions: number; leak_share: number; unverifiable_share: number; share: Record<string, number> };
 };
 
 export type H2HMetric = { estimate: number | null; null: number; intervals: Record<string, Interval | null>; distinguishable: boolean | null; note: string };
-export type HeadToHead = { a: string; b: string; a_label: string; b_label: string; kpi: string; metrics: Record<string, H2HMetric> };
+export type HeadToHead = {
+  a: string; b: string; a_label: string; b_label: string; kpi: string; metrics: Record<string, H2HMetric>;
+  /** Grid size used, and the levels whose range has no end the test could find (§7.2 step 5). */
+  grid_points?: number; grid_extended?: boolean; open_levels?: string[];
+};
 
 export type Check = { id: string; title: string; status: "pass" | "warn" | "fail"; blocking?: boolean; detail: string };
 
@@ -80,4 +86,4 @@ export type ReadResult = {
 
 // core/fosit/explain.py::summary: the answer first, in Simplified Technical English
 export type Answer = { id: string; label: string; verdict: Verdict; headline: string; detail: string; action: string };
-export type Summary = { cells: Answer[]; head_to_head: { headline: string; detail: string; winner: string | null } | null; notes: string[] };
+export type Summary = { cells: Answer[]; head_to_head: { headline: string; detail: string; winner: string | null; caveat?: string } | null; notes: string[] };

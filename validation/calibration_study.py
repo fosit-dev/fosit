@@ -43,21 +43,13 @@ def panel_for(unit: str, seed: int, orders_per_day: float | None = None) -> pd.D
     return synthetic.make_panel(n_days=n_days, start=start, seed=200 + seed, geo_ids=ids, sizes=sizes)[0]
 
 
-def one_seed(args) -> list[dict]:
-    seed, design, unit, placebos, orders_per_day, fit_period = args
-    holdout = design in ("holdout", "split")
-    df = panel_for(unit, seed, orders_per_day)
-    api.load_history(df[df.date < TEST_START].to_csv(index=False), unit)
-    n_cells = 1 if design == "holdout" else 2
-    found = api.find_designs({"design": "national_holdout" if holdout else "geo_cells", "n_cells": n_cells,
-                              "pre_days": PRE, "durations": [TEST_DAYS], "seed": seed, "budgets": [100000] * n_cells,
-                              "power_designs": 3, "placebos": placebos, "fit_period": fit_period})
-    if not found["designs"]:
-        return [{"cell": "none", "fit_period": found["fit_period"]}]
-    d = found["designs"][0]
-    mde = d["power"]["cells"][0]["curves"][0]["mde"] or 0.3
+TEST_END = (pd.Timestamp(TEST_START) + pd.Timedelta(days=TEST_DAYS - 1)).strftime("%Y-%m-%d")
+
+
+def commitment_for(d: dict, seed: int, placebos: int, mde: float, holdout: bool = False) -> dict:
+    """The part of a locked plan that the read needs, for one planned design (also used by stress_study.py)."""
     start = (pd.Timestamp(TEST_START) - pd.Timedelta(days=PRE)).strftime("%Y-%m-%d")
-    test_end = (pd.Timestamp(TEST_START) + pd.Timedelta(days=TEST_DAYS - 1)).strftime("%Y-%m-%d")
+    test_end = TEST_END
     commitment = {
         "dates": {"pre_start": start, "pre_end": (pd.Timestamp(TEST_START) - pd.Timedelta(days=1)).strftime("%Y-%m-%d"),
                   "test_start": TEST_START, "test_end": test_end,
@@ -73,6 +65,24 @@ def one_seed(args) -> list[dict]:
     }
     if holdout:
         commitment["design"] = {"type": "national_holdout", "ads_before_test": "off"}
+    return commitment
+
+
+def one_seed(args) -> list[dict]:
+    seed, design, unit, placebos, orders_per_day, fit_period = args
+    holdout = design in ("holdout", "split")
+    df = panel_for(unit, seed, orders_per_day)
+    api.load_history(df[df.date < TEST_START].to_csv(index=False), unit)
+    n_cells = 1 if design == "holdout" else 2
+    found = api.find_designs({"design": "national_holdout" if holdout else "geo_cells", "n_cells": n_cells,
+                              "pre_days": PRE, "durations": [TEST_DAYS], "seed": seed, "budgets": [100000] * n_cells,
+                              "power_designs": 3, "placebos": placebos, "fit_period": fit_period})
+    if not found["designs"]:
+        return [{"cell": "none", "fit_period": found["fit_period"]}]
+    d = found["designs"][0]
+    mde = d["power"]["cells"][0]["curves"][0]["mde"] or 0.3
+    commitment = commitment_for(d, seed, placebos, mde, holdout)
+    test_end = TEST_END
     out = []
     for multiple in (0.0, 1.0):
         full = df.copy()

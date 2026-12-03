@@ -128,7 +128,7 @@ export const GLOSSARY = {
   },
   verdict: {
     title: "Verdict",
-    text: "Positive: the whole range is above zero. No detectable lift: any lift is too small to be worth it. Inconclusive: the test can't tell either way. All three are honest answers.",
+    text: "Positive: the whole range is above zero. No detectable lift: the test rules out an effect of the size that the plan set as worthwhile. Inconclusive: the test can't tell either way. All three are honest answers.",
     doc: ["METHODOLOGY.md", "8-verdicts"],
     code: "core/fosit/read.py",
   },

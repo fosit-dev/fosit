@@ -60,3 +60,30 @@ jobs:
         with:
           name: validation-report
           path: validation/out/
+
+  stress:
+    # Manual only (Actions > validation-vs-geolift > Run workflow): geo cells when the test period is not like the history.
+    # Plans and reads 200 synthetic panels, paired by seed (validation/stress_study.py, METHODOLOGY 5.7). About half an hour.
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: Python dependencies
+        run: pip install "numpy>=2.0" "scipy>=1.14" "pandas>=2.2"
+      - name: Stress study
+        run: |
+          mkdir -p validation/out
+          python validation/stress_study.py --seeds 200 --workers 4 --grid-scan --out validation/out/stress_rows.csv | tee validation/out/stress_summary.txt
+      - name: Summary
+        if: always()
+        run: |
+          { echo '```'; cat validation/out/stress_summary.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY" || true
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: stress-study
+          path: validation/out/

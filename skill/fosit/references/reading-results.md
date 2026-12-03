@@ -9,9 +9,13 @@ Start with the answer. `report.md` begins with "The answer": one headline, one d
 | Verdict | Means | Say it like |
 |---|---|---|
 | **Positive lift** | the whole 90% range of extra sales is above zero | "Vendor A drove about 1,240 extra orders (90% range 910 to 1,830), at roughly $40 per extra order." |
-| **No detectable lift** | the range includes zero, and even its top is below what would have been worthwhile | "We can rule out an effect large enough to pay off." This is a real, useful answer. |
-| **Inconclusive** | the range includes zero but also effects that would pay off; or the pre-period fit check failed | "The test can't tell either way." Explain why (small budget relative to sales, short test, noisy markets) and what would make the next test decisive. Don't hunt for a better cut. |
+| **No detectable lift** | the range includes zero, and even its top is below what would have been worthwhile | With a target in the plan: "We can rule out an effect large enough to pay off." With no target (the planner's "I'm not sure yet"): "The test found no effect of the size it was built to see. If the ads work at all, one extra order cost about $X or more." Do not say "did not pay off" or "stop it" unless the plan locked a target and the read used it. |
+| **Inconclusive** | the range includes zero but also effects of a useful size; or the pre-period fit check failed; or the plan locked a target and the read has no spend to apply it (load the spend file and read again) | "The test can't tell either way." Explain why (small budget relative to sales, short test, noisy markets) and what would make the next test decisive. Don't hunt for a better cut. |
 | **Negative lift: investigate** | the whole range is below zero | Unusual for advertising: check data problems, leakage, and the "other changes" answer before anything else. |
+
+A **positive** verdict means that the ads caused extra orders. It does not mean that they paid for themselves, so never say "works" for it. Give the cost per extra order and, when the report has it, the extra revenue for each 1 of spend, and let the reader compare with their margin.
+
+On an **early read**, give the numbers but no decision and no winner, and say when the test ends.
 
 Always give the range with the number. The point estimate alone overstates certainty.
 
@@ -33,6 +37,7 @@ Always give the range with the number. The point estimate alone overstates certa
 | **Spend balance** | Actual split or delivery differed from plan; iCPA/iROAS use actual spend so they stay right, but sensitivity was lower than planned. |
 | **Timing** | An early read: the data or the calendar ends more than 2 days before the planned end, so the numbers can change. Data that ends 1–2 days early is normal (exports lag) and FOSIT reads it as final: do not ask for a new file. |
 | **History** | The sales file starts after the plan's history start, but at least 8 weeks remain, so FOSIT used what it has. Nothing to do. |
+| **Worthwhile effect** | The plan locked a target, and the read has no spend to apply it. FOSIT uses no other threshold, so a range that includes zero is inconclusive. Ask for the spend file and read again; do not judge the result by another number yourself. |
 | **Other changes** | A promotion, price change, stock-out or other channel differed across markets: the ad effect is mixed with it. Never mark this as passed unless the person confirmed it. |
 
 ## For national holdouts and vendor splits
