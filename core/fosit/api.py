@@ -254,6 +254,16 @@ def find_designs(config: dict, progress=None) -> dict:
                                           "permutations": vars(perms)}}})
 
 
+def season_check(test_start: str, test_days: int, kpi: str = "orders", design: str = "geo_cells") -> dict:
+    """Is the test in a different season from the last 4 weeks of history, which the money figures use (§10.2)?
+    Returns power.season's numbers and `note`: the plain sentence for the planner, or None when there is nothing to say."""
+    from . import explain
+
+    out = power.season(_panel(), kpi, test_start, int(test_days))
+    out["note"] = explain.season_note(out, kpi, design)
+    return _clean(out)
+
+
 # ---- Read module (METHODOLOGY.md §6-§8, §11) ----
 
 def load_spend(csv_text: str, commitment: dict) -> dict:

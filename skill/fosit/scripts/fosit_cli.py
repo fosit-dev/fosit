@@ -296,11 +296,15 @@ def cmd_plan(a) -> None:
     call = {k: v for k, v in cfg.items() if not k.startswith("_")}
     print(f"Searching designs ({cfg['_kind']}, {cfg['n_cells']} cell(s), {len(s and loaded['geos'])} markets); this can take a few minutes...", file=sys.stderr)
     found = api.find_designs(call)
+    # METHODOLOGY §10.2: is the test in a different season from the last 4 weeks of sales, which the money figures use?
+    check = getattr(api, "season_check", None)
+    season = {str(days): check(a.test_start, days, call.get("kpi", "orders"), call.get("design", "geo_cells"))
+              for days in cfg["durations"]} if check else {}
     out = Path(a.out)
     names = {g["geo_id"]: g["name"] for g in loaded["geos"]}
     work = {"fosit_ref": FOSIT_REF, "sales_file": str(Path(a.sales).resolve()), "unit": a.unit, "currency": a.currency,
             "test_start": a.test_start, "labels": cfg["_labels"], "budgets": cfg["budgets"], "excluded": cfg["_excluded"],
-            "config": call, "kind": cfg["_kind"], "kpis": s["kpis"], "names": names,
+            "config": call, "kind": cfg["_kind"], "kpis": s["kpis"], "names": names, "season": season,
             "fingerprint": {"kpi_history_sha256": loaded["_sha256"], "rows": loaded["_rows"], "geos": s["geos"],
                             "first_date": s["first_date"], "last_date": s["last_date"]},
             "result": found}
@@ -311,6 +315,9 @@ def cmd_plan(a) -> None:
              f"{' (fit judged on weekly totals: sales are small enough that day-to-day chance would swamp a daily score)' if found.get('fit_period') == 'week' else ''}. Budget {money(a.budget, a.currency)} ({', '.join(f'{l} {money(b, a.currency)}' for l, b in zip(cfg['_labels'], cfg['budgets']))}).", ""]
     if found["designs"] and (found.get("too_large") or {}).get("note"):
         lines += [found["too_large"]["note"], ""]
+    for days, x in season.items():
+        if found["designs"] and x.get("note"):
+            lines += [f"Season, for a {int(days) // 7}-week test from {a.test_start}: {x['note']}", ""]
     if not found["designs"]:
         best = found["best_failing"][0]["fit"] if found["best_failing"] else None
         short = s["days"] < 84      # only ask for more history when there is little: 12+ weeks is plenty
@@ -458,6 +465,9 @@ def build_commitment(work: dict, d: dict, a) -> tuple[dict, dict]:
                          "baseline_test_total": (curves[order.index(k)] or {}).get("baseline_test_total"),
                          "points": (curves[order.index(k)] or {}).get("points") or []} for k in range(n)],
                 "search_settings": work["result"].get("settings"), "made_with": f"FOSIT skill CLI, engine {FOSIT_REF}"}
+    season = (work.get("season") or {}).get(str(days)) or {}
+    if season.get("note"):
+        appendix["season"] = {k: season.get(k) for k in ("index", "holiday", "notable", "last_year")}
     return c, appendix
 
 
@@ -505,6 +515,9 @@ def cmd_lock(a) -> None:
     lines = [f"# Locked plan: {a.name}", "", f"**Fingerprint (SHA-256):** `{h}`  ", f"**Short code:** `{h[:8].upper()}`", "",
              f"- Ads {dd['test_start']} to {dd['test_end']} ({a.weeks} weeks); cooldown to {dd['cooldown_end']}",
              f"- History used: {dd['pre_start']} to {dd['pre_end']}", ""]
+    season = (work.get("season") or {}).get(str(a.weeks * 7)) or {}
+    if season.get("note"):
+        lines += [f"**Season.** {season['note']}", ""]
     if cross:
         x = commitment["design"]
         rows = [f"| {b + 1} | {date.fromisoformat(dd['test_start']) + timedelta(days=b * x['block_days'])} to "

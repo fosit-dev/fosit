@@ -755,6 +755,7 @@ function sensitivityCard() {
     const likely = !r ? "" : fin(r[1]) ? ` That number is not exact: it is likely between ${pct(r[0])} and ${pct(r[1])}.` : ` That number is not exact: it is likely ${pct(r[0])} or more.`;
     return el("li", {}, parts.join(" ") + ", 4 times out of 5." + likely);
   });
+  if (D.season_note) lines.push(el("li", {}, D.season_note));          // METHODOLOGY §10.2: the season of the test's weeks
   if (!live.length) return card("What can the test see?", null, el("ul", {}, lines));
   const ref = live.map((s) => orders ? s.detectable_icpa || s.budget / (s.mde * s.baseline_test_total) : s.mde * s.baseline_test_total / s.budget).filter(fin);
   const base = fin(D.decision.target_icpa) && orders ? D.decision.target_icpa : ref.length ? ref[0] : 50;

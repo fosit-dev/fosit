@@ -272,6 +272,37 @@ def too_large_note(too_large: dict | None, names: dict | None = None) -> str | N
             f"Together they have {too_large['share']:.0%} of your sales. The result does not show how the ads work there.")
 
 
+def season_note(season: dict | None, kpi: str = "orders", design: str = "geo_cells") -> str | None:
+    """§10.2, §5.7: what a season in the test's weeks does to the planning figures, in plain words. None when there is
+    nothing to say: the test's weeks looked like the weeks before them a year ago, or the file cannot tell and the
+    test is not in the year-end holidays."""
+    s = season or {}
+    idx = s.get("index")
+    geo = design == "geo_cells"
+    if idx is not None and s.get("notable"):
+        up = idx > 1
+        change = f"{abs(idx - 1):.0%} {'higher' if up else 'lower'}"
+        if kpi == "orders":
+            money = (f"If that happens again, the highest cost per extra order that the test can see is about "
+                     f"{abs(1 - 1 / idx):.0%} {'lower' if up else 'higher'} than shown.")
+        else:
+            money = (f"If that happens again, the lowest return that the test can see is about "
+                     f"{abs(idx - 1):.0%} {'higher' if up else 'lower'} than shown.")
+        out = (f"A year ago, sales in the weeks of the test were {change} than in the 4 weeks that match the end of your file. "
+               f"The money figures here use your last 4 weeks of sales. {money}")
+        if geo:         # §5.7: the geo-cells estimate moves with a market-wide change that the history does not have
+            out += f" A {'rise' if up else 'fall'} in all markets during the test can also move the result {'up' if up else 'down'} a little."
+        return out
+    if idx is None and s.get("holiday"):
+        out = ("The test runs in the year-end holidays, when sales are often higher. "
+               "The money figures here use your last 4 weeks of sales, so they can be off. "
+               "With more than a year of sales in the file, FOSIT can measure the difference.")
+        if geo:
+            out += " A rise in all markets during the test can also move the result up a little."
+        return out
+    return None
+
+
 def many_cells_note(r: dict) -> str | None:
     """§8: with three or more cells, luck has more chances to give one "positive". FOSIT states it and does not adjust."""
     n = len(r["cells"])
@@ -442,6 +473,10 @@ def _base(c: dict, kind: str, level: str, names: dict | None) -> dict:
             "fade_note": fade_note(c)}
 
 
+def season_from(c: dict, appendix: dict | None) -> str | None:
+    return season_note((appendix or {}).get("season"), c["kpi"]["primary"], c.get("design", {}).get("type", "geo_cells"))
+
+
 def too_large_from(appendix: dict | None, names: dict | None) -> str | None:
     t = ((appendix or {}).get("design") or {}).get("too_large")
     return too_large_note(t, {**{m["geo_id"]: m["name"] for m in (t or {}).get("markets", []) if m.get("name")}, **(names or {})})
@@ -455,6 +490,7 @@ def plan_payload(plan: dict, names: dict | None = None, read_url: str | None = N
               "schedule": schedule_rows(c), "block_days": c.get("design", {}).get("block_days"),
               "washout_days": c.get("design", {}).get("washout_days"), "checklist": checklist(c),
               "sensitivity": sensitivity(c, appendix), "read_url": read_url or "", "too_large_note": too_large_from(appendix, names),
+              "season_note": season_from(c, appendix),
               "decision": c["decision"], "method": c["method"], "thresholds": c["thresholds"],
               "ads_before": c.get("design", {}).get("ads_before_test"), "excluded": len(c["excluded"]["geo_ids"]),
               "engine": c["tool"].get("core_sha256", "")})

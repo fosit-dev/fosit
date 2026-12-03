@@ -233,6 +233,38 @@ class PowerSimulator:
         return out
 
 
+YEAR = 364                     # 52 weeks, so the same weekdays line up
+SEASON_GAP = 0.10              # a season index within 10% of 1 is not reported
+HOLIDAYS = ((11, 20), (12, 31))  # year-end peak in the United States, where the shipped markets are (month, day)
+
+
+def season(panel: Panel, kpi: str, test_start: str, test_days: int) -> dict:
+    """§10.2: the money figures use the last 28 days of history. Is the test in a different season?
+
+    With enough history, `index` = all markets' mean daily KPI in the test's weeks one year (364 days) earlier, over
+    the mean of the 28 days one year before the history's last 28 days: how last year's sales in these weeks compared
+    with the weeks that the money figures stand on. None when the file does not hold both windows. `holiday` says
+    whether the test's ads-on days touch 20 November to 31 December. Nothing here changes a planned number.
+    """
+    import pandas as pd
+
+    start = pd.Timestamp(test_start)
+    days = pd.date_range(start, periods=test_days)
+    lo, hi = HOLIDAYS
+    holiday = bool(any(lo <= (d.month, d.day) <= hi for d in days))
+    total = panel.kpis[kpi].sum(axis=0)
+    first, last = panel.dates[0], panel.dates[-1]
+    then = (start - pd.Timedelta(days=YEAR), start - pd.Timedelta(days=YEAR) + pd.Timedelta(days=test_days - 1))
+    base = (last - pd.Timedelta(days=YEAR + BASELINE_DAYS - 1), last - pd.Timedelta(days=YEAR))
+    index = None
+    if base[0] >= first and then[0] >= first and then[1] <= last:
+        b = float(total[panel.day(base[0]): panel.day(base[1]) + 1].mean())
+        t = float(total[panel.day(then[0]): panel.day(then[1]) + 1].mean())
+        index = t / b if b > 0 else None
+    return {"index": index, "holiday": holiday, "notable": index is not None and abs(index - 1) >= SEASON_GAP,
+            "last_year": [then[0].strftime("%Y-%m-%d"), then[1].strftime("%Y-%m-%d")] if index is not None else None}
+
+
 def money(curve: dict, budget: float, kpi: str = "orders") -> dict:
     """Translate an MDE into the iCPA (or iROAS) a vendor would need for the test to see it (§10.2)."""
     if not curve.get("mde"):

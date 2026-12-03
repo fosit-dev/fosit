@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { InfoTip } from "../components/InfoTip";
 import { APP_VERSION } from "../config";
 import { addDays, pretty } from "../lib/dates";
@@ -33,11 +33,26 @@ function shuffle(n: number): number[] {
   return order;
 }
 
+type Season = { index: number | null; holiday: boolean; notable: boolean; last_year: string[] | null; note: string | null };
+
 export function StepLock({ s, set, onRead }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const { level } = useLevel();
   const d = s.result && s.chosen != null ? s.result.designs[s.chosen] : null;
+  // Is the test in a different season from the last 4 weeks of sales, which the money figures use (METHODOLOGY §10.2)?
+  const [season, setSeason] = useState<Season | null>(null);
+  const designType = isCrossover(s) ? "crossover" : isHoldout(s) ? "national_holdout" : "geo_cells";
+  const hasDesign = d != null;
+  useEffect(() => {
+    let live = true;
+    setSeason(null);
+    if (hasDesign && s.testStart) {
+      callPython<Season>("season_check", { test_start: s.testStart, test_days: s.duration, kpi: s.primaryKpi, design: designType })
+        .then((x) => { if (live) setSeason(x); }).catch(() => undefined);
+    }
+    return () => { live = false; };
+  }, [hasDesign, s.testStart, s.duration, s.primaryKpi, designType]);
   if (!d || !s.data) return <section className="card"><p>Choose a design in the previous step first.</p></section>;
   const b = budgets(s);
   const order = s.coinFlip ?? d.cells.map((_, i) => i);
@@ -94,6 +109,7 @@ export function StepLock({ s, set, onRead }: Props) {
         design: { fit: d.fit, shares: d.shares, balance: d.balance, balance_score: d.balance_score, share_in_test: d.share_in_test,
           ...(s.result!.too_large?.markets.length ? { too_large: s.result!.too_large } : {}),
           ...(holdout ? { holdout_share: d.control_share } : {}) },
+        ...(season?.note ? { season: { index: season.index, holiday: season.holiday, notable: season.notable, last_year: season.last_year } } : {}),
         mde: commitment.cells.map((cell, k) => {
           const cv = curveFor(d, setFor(k), s.duration);
           return { label: cell.label, test_days: s.duration, mde: cv?.mde ?? null, mde_range: cv?.mde_range ?? null, detectable_icpa: detectableIcpa(cv, cell.budget), windows: cv?.windows ?? 0, false_positive_rate: cv?.false_positive_rate ?? null,
@@ -203,6 +219,7 @@ export function StepLock({ s, set, onRead }: Props) {
       <p className="small muted">Ads {pretty(s.testStart)} – {pretty(testEnd)} ({weeks(s.duration)}), cooldown to {pretty(addDays(testEnd, s.cooldown))}.{" "}
         {cross ? `Halves of ${d.cells[0].length} and ${d.control.length} markets take turns every ${xs.blockDays / 7} weeks. A random draw sets the order when you lock.` : holdout ? `${d.control.length} markets held out (${pct(d.control_share)} of sales), dark until ${pretty(addDays(testEnd, s.cooldown))}.` : tech(level, `${d.control.length} markets with no test ads.`, `${d.control.length} control markets.`)}{" "}
         {Object.keys(s.excluded).length} left out.</p>
+      {season?.note && <p className="callout warn small">{season.note}</p>}
 
       {d.cells.length > 1 && (
         <div className="callout">

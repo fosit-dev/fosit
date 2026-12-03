@@ -36,6 +36,41 @@ class Power(unittest.TestCase):
     def test_money_without_mde(self):
         self.assertIsNone(W.money({"mde": None}, 1000)["detectable_icpa"])
 
+    def test_season_of_the_test_weeks(self):
+        """§10.2: the money figures use the last 28 days. With a year of history FOSIT measures the season; without it, it
+        can only say that the test is in the year-end holidays."""
+        import numpy as np
+        import pandas as pd
+        from fosit import explain
+        from fosit.panel import Panel
+        dates = pd.date_range("2025-09-01", periods=430)                    # ends 2026-11-04
+        peak = np.array([(11, 20) <= (d.month, d.day) <= (12, 31) for d in dates])
+        orders = np.where(peak, 130.0, 100.0) * np.ones((5, 1))
+        panel = Panel(dates, [f"G{i}" for i in range(5)], {"orders": orders})
+        s = W.season(panel, "orders", "2026-11-23", 28)                     # a year earlier: 2025-11-24 to 2025-12-21, all peak
+        self.assertAlmostEqual(s["index"], 1.3)
+        self.assertEqual(s["last_year"], ["2025-11-24", "2025-12-21"])
+        self.assertTrue(s["notable"] and s["holiday"])
+        calm = W.season(panel, "orders", "2027-02-01", 28)
+        self.assertAlmostEqual(calm["index"], 1.0)
+        self.assertFalse(calm["notable"] or calm["holiday"])
+        self.assertIsNone(explain.season_note(calm))
+        short_file = Panel(dates[-200:], panel.geos, {"orders": orders[:, -200:]})
+        blind = W.season(short_file, "orders", "2026-11-23", 28)
+        self.assertIsNone(blind["index"])
+        self.assertTrue(blind["holiday"])
+        self.assertIn("year-end holidays", explain.season_note(blind))
+        self.assertIsNone(explain.season_note(W.season(short_file, "orders", "2027-03-01", 28)))
+        note = explain.season_note(s, "orders", "geo_cells")
+        self.assertIn("30% higher", note)
+        self.assertIn("about 23% lower than shown", note)                   # 1 - 1/1.3: the cost per extra order the test can see
+        self.assertIn("can also move the result up", note)
+        self.assertNotIn("move the result", explain.season_note(s, "orders", "national_holdout"))
+        self.assertIn("lowest return that the test can see is about 30% higher", explain.season_note(s, "revenue"))
+        for text in (note, explain.season_note(blind), explain.season_note({"index": 0.8, "notable": True}, "revenue")):
+            for sentence in text.split(". "):
+                self.assertLessEqual(len(sentence.split()), 25, sentence)
+
     def test_mde_range(self):
         """§10.1 step 6: where the share of windows that detect crosses the target minus and plus one standard error."""
         pts = {0.0: 0.1, 0.05: 0.5, 0.075: 0.7, 0.0875: 0.8, 0.10: 0.9}
