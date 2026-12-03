@@ -107,12 +107,14 @@ def ensure_engine() -> None:
 
 
 def core_sha256() -> str:
-    """Fingerprint of the engine's code: the same reproducible zip the web app publishes as fosit-core.json."""
+    """Fingerprint of the engine's code: the same reproducible zip the web app publishes as fosit-core.json.
+
+    The file types are those of web/scripts/build_core_bundle.py; tests/test_fingerprint.py holds the two together."""
     import fosit
     pkg = Path(fosit.__file__).parent
     buf = io.BytesIO()
     files = sorted((p, "fosit/" + p.relative_to(pkg).as_posix()) for p in pkg.rglob("*")
-                   if p.is_file() and "__pycache__" not in p.parts and p.suffix in (".py", ".csv", ".json", ".md"))
+                   if p.is_file() and "__pycache__" not in p.parts and p.suffix in (".py", ".csv", ".json", ".md", ".html"))
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         for p, arc in sorted(files, key=lambda x: x[1]):
             info = zipfile.ZipInfo(arc, (1980, 1, 1, 0, 0, 0))

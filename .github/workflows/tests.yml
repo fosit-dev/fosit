@@ -29,6 +29,10 @@ jobs:
         env:
           FOSIT_COVERAGE_SIMS: ${{ github.event_name == 'schedule' && '500' || '200' }}
         run: python -m unittest discover -s tests -t . -v
+      - name: Engine fingerprint (the same on every system)
+        # Prints the fingerprint of core/ as this system computes it. The Ubuntu and Windows lines must show the same value:
+        # a plan or a report carries it, and a site publishes it in fosit-core.json (docs/REVIEW.md).
+        run: python web/scripts/build_core_bundle.py
 
   web:
     runs-on: ubuntu-24.04

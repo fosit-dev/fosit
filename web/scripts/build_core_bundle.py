@@ -40,9 +40,9 @@ def git_commit():
         return {"commit": None, "dirty": None}
 
 
-def main():
-    os.makedirs(OUT, exist_ok=True)
-    zip_path = os.path.join(OUT, "fosit-core.zip")
+def write_bundle(zip_path):
+    """Write the bundle and return its SHA-256 and the files in it. The skill computes the same fingerprint from an
+    installed engine (skill/fosit/scripts/fosit_cli.py, core_sha256); tests/test_fingerprint.py holds the two together."""
     listed = []
     with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         for path, arc in sorted(files(), key=lambda pa: pa[1]):
@@ -53,7 +53,12 @@ def main():
                 z.writestr(info, f.read())
             listed.append(arc)
     with open(zip_path, "rb") as f:
-        digest = hashlib.sha256(f.read()).hexdigest()
+        return hashlib.sha256(f.read()).hexdigest(), listed
+
+
+def main():
+    os.makedirs(OUT, exist_ok=True)
+    digest, listed = write_bundle(os.path.join(OUT, "fosit-core.zip"))
     namespace = {}
     with open(os.path.join(CORE, "fosit", "__init__.py")) as f:
         exec(f.read(), namespace)
