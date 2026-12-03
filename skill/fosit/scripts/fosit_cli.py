@@ -120,6 +120,7 @@ def core_sha256() -> str:
             info = zipfile.ZipInfo(arc, (1980, 1, 1, 0, 0, 0))
             info.compress_type = zipfile.ZIP_DEFLATED
             info.external_attr = 0o644 << 16
+            info.create_system = 3      # Python writes 0 here on Windows; the zip's bytes are the fingerprint, so fix it
             z.writestr(info, p.read_bytes())
     return hashlib.sha256(buf.getvalue()).hexdigest()
 

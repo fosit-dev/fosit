@@ -49,6 +49,7 @@ def write_bundle(zip_path):
             info = zipfile.ZipInfo(arc, FIXED_TIME)
             info.compress_type = zipfile.ZIP_DEFLATED
             info.external_attr = 0o644 << 16
+            info.create_system = 3      # Python writes 0 here on Windows; the zip's bytes are the fingerprint, so fix it
             with open(path, "rb") as f:
                 z.writestr(info, f.read())
             listed.append(arc)
