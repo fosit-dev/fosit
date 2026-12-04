@@ -81,3 +81,9 @@ test("the Python engine loads only when the person first uses the tool", async (
   await page.getByRole("button", { name: "Plan a test" }).first().click();
   await expect.poll(() => engine.length, { timeout: 15_000 }).toBeGreaterThan(0);
 });
+
+test("the footer says how many independent reviews there are, and links the record", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("link", { name: "Review status (1 independent review)" })).toHaveAttribute("href", /\/docs\/REVIEW\.md$/);
+  await expect(page.getByTestId("version-note")).toContainText("pre-release, one independent review so far");
+});

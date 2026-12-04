@@ -29,6 +29,7 @@ Re-run `python3 scripts/build_core_bundle.py` after changing anything in `/core`
 | `VITE_CONTACT_URL`, `VITE_CONTACT_LABEL` | Optional footer contact link | none |
 | `VITE_DISCLOSURE` | Optional conflict-of-interest line, e.g. when a media company embeds it | none |
 | `VITE_REVIEW_URL` | Independent review page | `docs/REVIEW.md` in the repo |
+| `VITE_REVIEW_LABEL` | Footer label of that link | `Review status (1 independent review)` |
 | `VITE_ROBOTS` | Robots rule for the app's own page. A site that embeds the app in its own page sets `noindex, indexifembedded`, so search engines index the tool as part of that page and not as a second page | none (no robots tag) |
 
 Defaults name no vendor and no company.

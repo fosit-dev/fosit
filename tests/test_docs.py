@@ -16,14 +16,33 @@ def text(rel: str) -> str:
 
 
 class Status(unittest.TestCase):
-    def test_every_entry_point_says_pre_release_and_not_reviewed(self):
-        for rel in ("README.md", "docs/METHODOLOGY.md", "docs/SCHEMA.md", "docs/PREREGISTRATION.md"):
+    def test_every_entry_point_says_pre_release_and_one_review(self):
+        """One review (December 2026, docs/REVIEW.md). Every entry point says the same, and none says more than that."""
+        entry_points = ("README.md", "docs/METHODOLOGY.md", "docs/SCHEMA.md", "docs/PREREGISTRATION.md")
+        for rel in entry_points:
             head = text(rel)[:4000]
             self.assertIn("pre-release", head, rel)
-            self.assertIn("not yet independently reviewed", head, rel)
+            self.assertIn("one independent review so far", head.lower(), rel)
             self.assertNotIn("not yet implemented", text(rel), rel)
-        self.assertIn("no independent review has been completed yet", text("docs/REVIEW.md").lower())
-        self.assertIn("not yet independently reviewed", text("web/src/components/VersionNote.tsx"))
+        review = text("docs/REVIEW.md")
+        self.assertIn("one independent review has been completed", review.lower())
+        self.assertEqual(len(re.findall(r"(?m)^### \d+\. ", review)), 1)          # the reviews the page lists
+        self.assertIn("one independent review so far", text("web/src/components/VersionNote.tsx"))
+        self.assertIn('"Review status (1 independent review)"', text("web/src/config.ts"))
+        for rel in entry_points + ("docs/REVIEW.md", "docs/UX_FLOW.md", "web/src/components/VersionNote.tsx", "web/src/config.ts"):
+            self.assertNotIn("not yet independently reviewed", text(rel), rel)
+            self.assertNotIn("none yet", text(rel), rel)
+
+    def test_the_status_does_not_claim_more_than_the_review_covered(self):
+        """The review used synthetic data, and nobody outside has read the changes made after it."""
+        review = text("docs/REVIEW.md")
+        self.assertIn("not a validation on real campaign data", review)
+        self.assertIn("have not been reviewed again", review)
+        for rel in ("README.md", "docs/METHODOLOGY.md"):
+            self.assertIn("have not been reviewed again", text(rel)[:4000], rel)
+        for rel in ("README.md", "docs/METHODOLOGY.md", "docs/REVIEW.md", "docs/SCHEMA.md", "docs/PREREGISTRATION.md",
+                    "web/src/components/VersionNote.tsx", "web/src/config.ts"):
+            self.assertNotIn("independently validated", text(rel).lower(), rel)
 
     def test_geolift_is_called_a_cross_check_of_geo_cells_only(self):
         self.assertNotIn("Validated against Meta's GeoLift", text("README.md"))

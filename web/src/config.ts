@@ -21,8 +21,8 @@ export const CONSULT_TEXT: string = env.VITE_CONSULT_TEXT ||
 export const DISCLOSURE: string = env.VITE_DISCLOSURE || "";
 /** The review page (docs/REVIEW.md): every independent review, and how to check which version a site runs. */
 export const REVIEW_URL: string = env.VITE_REVIEW_URL || `${REPO_URL}/blob/${DOCS_BRANCH}/docs/REVIEW.md`;
-/** Footer label for it. Change it (or set VITE_REVIEW_LABEL) when a review is published. */
-export const REVIEW_LABEL: string = env.VITE_REVIEW_LABEL || "Review status (none yet)";
+/** Footer label for it: the number of reviews that docs/REVIEW.md lists (tests/test_docs.py keeps the two in step). */
+export const REVIEW_LABEL: string = env.VITE_REVIEW_LABEL || "Review status (1 independent review)";
 
 export const APP_VERSION = "0.1.0";
 
