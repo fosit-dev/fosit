@@ -437,7 +437,30 @@ With at most 7 windows, power estimates are coarse (one window is about 14 point
 | 32 weeks | 18 weeks | 0 | 10.6% |
 | 52 weeks | 18 weeks | 0 | 10.6% |
 
-On 18 weeks of history the first design had no MDE in 38 of 200 state panels with two cells, 63 of 200 with a national holdout, and 53 of 200 metro panels with two cells (§5.7). Read as the app reads them, those same plans called a true 20% lift "positive" in 38 of 38 tests (two cells) and 59 of 63 (holdout), and a 30% lift in 38 of 38 and 61 of 63. So "no MDE" on a short file says that the simulation could not size the test, not that the test is weak. The curve now carries `history_short` (no MDE, and less history before each window than the plan's pre-period), and the planner, the designs page and the skill say "not sized: the sales file is too short for this check" and ask for 26 weeks of sales or more. With the plan's full pre-period before each window the old sentence stays. The same table shows the other side of a short file: the planned MDE of the plans that are sized is larger than with a long history (18.8% against 10.6%), because the simulated test is weaker than the real one. Scripts: the rows above are `find_designs` on `synthetic.make_panel` histories of each length, seeds 0 to 99; the reads are `calibration_study.py`'s plans with a fixed lift.
+On 18 weeks of history the first design had no MDE in 38 of 200 state panels with two cells, 63 of 200 with a national holdout, and 53 of 200 metro panels with two cells (§5.7). Read as the app reads them, those same plans called a true 20% lift "positive" in 38 of 38 tests (two cells) and 59 of 63 (holdout), and a 30% lift in 38 of 38 and 61 of 63. So "no MDE" on a short file says that the simulation could not size the test, not that the test is weak. The curve now carries `history_short` (no MDE, and less history before each window than the plan's pre-period), and the planner, the designs page and the skill say "not sized: the sales file is too short for this check" and ask for 26 weeks of sales or more. With the plan's full pre-period before each window the old sentence stays. The same table shows the other side of a short file: the planned MDE of the plans that are sized is larger than with a long history (18.8% against 10.6%), because the simulated test is weaker than the real one. `validation/sizing_study.py` gives the table (no options) and the reads (`--read`, with `--design cells` or `holdout`, 200 panels).
+
+**With a long history the planned MDE is too good.** The design is picked and sized on the same weeks: the planner sizes its five best splits and puts the one with the smallest MDE first, and the smallest of five noisy numbers runs low. `validation/selection_study.py` measures what a plan then delivers. It plans as the app does on 32 weeks of history, so that every past window has the read's own 18-week pre-period (250 metro areas, two cells, 200 panels, 10 windows), and reads fresh data in which cell 1 has a lift equal to the planned MDE of the design in use: once with the design ranked first, and once with one of the other four sized designs, drawn at random. Mean ± standard error:
+
+| Designs sized for | Design read | Median planned MDE | "Positive" at its own planned MDE (promise: 80%) | Range covers the truth | "Positive" with no effect (5% nominal) | Error of the estimate |
+|---|---|---|---|---|---|---|
+| 80% of windows (the app) | ranked first | 8.1% | **70.0% ± 3.2** | 95.5% | 5.8% ± 1.2 | +7.9% ± 3.0 |
+| 80% of windows (the app) | another, at random | 11.9% | **73.5% ± 3.1** | 95.0% | 3.0% ± 0.9 | −0.3% ± 2.8 |
+| 90% of windows | ranked first | 10.0% | 79.5% ± 2.9 | 96.5% | 6.0% ± 1.2 | +6.2% ± 2.6 |
+| 90% of windows | another, at random | 13.1% | 80.0% ± 2.8 | 96.0% | 2.8% ± 0.8 | −1.6% ± 2.4 |
+
+What this shows:
+
+- **The promise of 80% is not met on a long history.** Both designs together detect their own planned MDE in 71.8% ± 2.6 of tests. The cause is not the ranking: on the same panel the first design is 3.5 ± 3.7 points below the other one, which is within chance. It is the sizing itself: the MDE is the first lift at which 8 of 10 overlapping windows detect, and those windows are the weeks the design was fitted and gated on.
+- **On a short history the error runs the other way.** With 18 weeks the simulated test is weaker than the real one (the table above), and real tests detect the planned MDE 77% to 96% of the time, 80% or more in eight of nine configurations (§5.6, §5.7, §9.3, §13). The two effects are separate; a short file hides the first one.
+- **Sizing for 90% of the windows gives 80% in real tests** (79.8% ± 2.3 for both designs together), at the price of a planned MDE about 2 points larger (8.1% to 10.0% for the first design). The crossover planner already works this way (`replay_margin`, §14.4). **For geo designs this is an open decision, and nothing is changed**: the margin is measured here on metro areas with two cells only, and on a short file it would make a cautious plan more cautious.
+- **The design ranked first reads a little high.** Its estimate is 6% to 8% of the lift above the truth (about half a percent of sales), and its "positive" rate with no effect is 5.8% to 6.0%, against 2.8% to 3.0% for the other designs. Both runs use the same 200 panels, so this is one observation, not two, and each rate is within about one standard error of the nominal 5%. It fits a search that prefers splits whose cell has lately run ahead of its twin. It is stated here and not corrected.
+
+```
+python validation/selection_study.py --seeds 200 --workers 6
+python validation/selection_study.py --seeds 200 --workers 6 --power-target 0.9
+```
+
+About 10 minutes each on 6 cores.
 
 ### 10.2 From MDE to money
 
