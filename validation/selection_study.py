@@ -12,6 +12,7 @@ study's history is shorter: its simulation uses 8 weeks and its read 18, which m
 
     python validation/selection_study.py --seeds 200 --workers 6 --out selection_rows.csv
     python validation/selection_study.py --seeds 200 --power-target 0.9       # what a planning margin would buy
+    python validation/selection_study.py --seeds 200 --unit state             # 51 states in place of 250 metro areas
 
 `--power-target` sizes every design for a higher share of detecting windows than the 80% the plan promises, as the
 crossover planner already does (METHODOLOGY.md §14.4). The study then reports how often a real test detects that MDE.
@@ -39,10 +40,18 @@ assert HISTORY - (TEST_DAYS + COOLDOWN) - SPARE_DAYS >= PRE
 POWER_DESIGNS = 5                                                       # the app's default
 
 
-def panel_for(seed: int) -> pd.DataFrame:
+def panel_for(seed: int, unit: str = "cbsa") -> pd.DataFrame:
+    """The calibration study's panels, with a longer history."""
     n_days = HISTORY + TEST_DAYS + COOLDOWN
-    end = (pd.Timestamp(TEST_START) + pd.Timedelta(days=TEST_DAYS + COOLDOWN - 1)).strftime("%Y-%m-%d")
-    return synthetic.sample_cbsa_history(api.geo_attributes("cbsa"), end, n_days=n_days, seed=200 + seed)
+    attrs = api.geo_attributes(unit)
+    if unit == "cbsa":
+        end = (pd.Timestamp(TEST_START) + pd.Timedelta(days=TEST_DAYS + COOLDOWN - 1)).strftime("%Y-%m-%d")
+        return synthetic.sample_cbsa_history(attrs, end, n_days=n_days, seed=200 + seed)
+    ids = [a["geo_id"] for a in attrs]
+    pop = np.array([a["population"] for a in attrs], float)
+    sizes = pop / 1e5 * 2.0 * np.exp(np.random.default_rng(100 + seed).normal(0, 0.25, len(ids)))      # about 6,500 orders a day
+    start = (pd.Timestamp(TEST_START) - pd.Timedelta(days=HISTORY)).strftime("%Y-%m-%d")
+    return synthetic.make_panel(n_days=n_days, start=start, seed=200 + seed, geo_ids=ids, sizes=sizes)[0]
 
 
 def mde_of(d: dict) -> float | None:
@@ -50,10 +59,10 @@ def mde_of(d: dict) -> float | None:
 
 
 def one_seed(args) -> list[dict]:
-    seed, placebos, power_target = args
+    seed, placebos, power_target, unit = args
     t0 = time.time()
-    df = panel_for(seed)
-    api.load_history(df[df.date < TEST_START].to_csv(index=False), "cbsa")
+    df = panel_for(seed, unit)
+    api.load_history(df[df.date < TEST_START].to_csv(index=False), unit)
     found = api.find_designs({"design": "geo_cells", "n_cells": 2, "pre_days": PRE, "durations": [TEST_DAYS], "seed": seed,
                               "budgets": [100000] * 2, "power_designs": POWER_DESIGNS, "placebos": placebos, "fit_period": "auto",
                               "power_target": power_target})
@@ -126,15 +135,16 @@ def main() -> None:
     p.add_argument("--seeds", type=int, default=200)
     p.add_argument("--workers", type=int, default=4)
     p.add_argument("--placebos", type=int, default=40)
+    p.add_argument("--unit", choices=["cbsa", "state"], default="cbsa", help="250 metro areas (default) or 51 states")
     p.add_argument("--power-target", type=float, default=0.8,
                    help="share of placebo windows that must detect the planned MDE (the app: 0.8)")
     p.add_argument("--out", help="write one row per panel, design and lift to this CSV file")
     a = p.parse_args()
     t0 = time.time()
     with ProcessPoolExecutor(a.workers) as pool:
-        rows = [r for rs in pool.map(one_seed, [(s, a.placebos, a.power_target) for s in range(a.seeds)]) for r in rs]
+        rows = [r for rs in pool.map(one_seed, [(s, a.placebos, a.power_target, a.unit) for s in range(a.seeds)]) for r in rs]
     r = pd.DataFrame(rows)
-    print(f"selection study: 250 metro areas, two cells, {a.seeds} panels, {HISTORY} days of history, the {POWER_DESIGNS} best designs sized "
+    print(f"selection study: {'250 metro areas' if a.unit == 'cbsa' else '51 states'}, two cells, {a.seeds} panels, {HISTORY} days of history, the {POWER_DESIGNS} best designs sized "
           f"for {a.power_target:.0%} of placebo windows")
     summarise(r)
     print(f"\n  python {sys.version.split()[0]}, numpy {np.__version__}, pandas {pd.__version__}; {time.time() - t0:.0f} s in all")
