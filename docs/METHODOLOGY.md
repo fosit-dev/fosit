@@ -225,22 +225,24 @@ Setup: 250 metro areas, two cells, planned as the app plans (18 weeks of history
 | Test period | No effect: estimate, as a share of the cell's sales | True lift 10%: error of the estimate | True lift 25% | True lift = planned MDE |
 |---|---|---|---|---|
 | unchanged | +0.29% ± 0.18 | +3.4% ± 2.5 | +1.3% ± 1.0 | +1.0% ± 2.2 |
-| surge | +1.60% ± 0.24 (**+1.32 ± 0.16**) | +15.6% ± 3.3 (**+12.2 ± 2.1**) | +6.2% ± 1.3 (**+4.9 ± 0.8**) | +9.8% ± 2.8 (**+8.8 ± 1.6**) |
-| decline | −1.03% ± 0.22 (**−1.32 ± 0.14**) | −8.8% ± 3.0 (**−12.2 ± 1.8**) | −3.6% ± 1.2 (**−4.9 ± 0.7**) | −7.7% ± 2.5 (**−8.6 ± 1.4**) |
-| level steps | −0.17% ± 0.19 (−0.45 ± 0.25) | −2.4% ± 2.6 (−5.7 ± 3.4) | −0.9% ± 1.1 (−2.2 ± 1.4) | +0.0% ± 2.3 (−0.6 ± 3.2) |
+| surge | +1.62% ± 0.24 (**+1.33 ± 0.16**) | +15.7% ± 3.3 (**+12.3 ± 2.1**) | +6.3% ± 1.3 (**+5.0 ± 0.8**) | +9.9% ± 2.8 (**+8.9 ± 1.6**) |
+| decline | −1.04% ± 0.22 (**−1.32 ± 0.13**) | −9.1% ± 3.0 (**−12.5 ± 1.8**) | −3.7% ± 1.2 (**−5.0 ± 0.7**) | −7.8% ± 2.6 (**−8.8 ± 1.4**) |
+| level steps | −0.09% ± 0.19 (−0.38 ± 0.25) | −0.6% ± 2.7 (−3.9 ± 3.5) | −0.2% ± 1.1 (−1.5 ± 1.4) | +0.8% ± 2.5 (+0.3 ± 3.3) |
+
+Orders stay whole numbers in every arm. A changed day's sales are rounded up or down at random, in proportion to the fraction, so each market keeps the full change on average. Until 2026-12-04 the study rounded to the nearest whole number, which took most of the rise away from a market that sells one order a day (1.4 rounds to 1); About a third of the 250 metro areas here sell under 3 a day. The figures above and below are from the corrected study. They moved little: the surge's paired difference was +1.32 and is +1.33.
 
 With the ranges calibrated as a locked plan's are (the same 200 panels, unchanged and surge):
 
 | Test period | No effect: "positive" (nominal 5%) | Lift 10%: range covers the truth / "positive" | Lift 25% | Lift = planned MDE (plan aims at 80%) |
 |---|---|---|---|---|
 | unchanged | 5.2% | 94.0% / 70.5% | 98.5% / 98.5% | 95.9% / 89.8% |
-| surge | 3.8% | 96.5% / 65.0% | 98.0% / 96.0% | 98.0% / 87.1% |
+| surge | 4.5% | 97.0% / 68.5% | 98.5% / 96.5% | 98.0% / 87.8% |
 
 What this shows:
 
 - **The error is a fixed amount of sales, not a share of the effect.** The surge adds about 1.3% of the cell's sales to the estimate with or without a real effect, and the decline takes the same amount away. So it matters for small lifts (a true 10% reads as about 11%) and little for large ones.
 - **Why.** The geo-cells estimator removes the level difference between a cell and its twin with an additive fixed effect on raw sales (`core/fosit/ascm.py::_demean`). Before the test the twin's weighted donors sat 5.2% below the cell's level on average. A rise in every market's sales scales the cell's whole level but only the twin's weighted part, so the twin misses the rise on the gap: gap × rise ≈ 5.2% × 23% (the surge's average over the read window) ≈ 1.2% of sales. Across panels the product (gap × rise) and the surge's error correlate at +0.61, and the mirror-image decline flips the sign.
-- **The honesty checks hold.** False positives stay at the nominal rate and the calibrated ranges cover the truth at least as often as planned: placebo cells meet the same surge, so the ranges widen with it. Detection at the planned MDE is 87–90% against a planned 80%, so the planned MDE is not optimistic on these panels.
+- **The honesty checks hold.** False positives stay at the nominal rate and the calibrated ranges cover the truth at least as often as planned: placebo cells meet the same surge, so the ranges widen with it. Detection at the planned MDE is 88% to 90% against a planned 80%, so the planned MDE is not optimistic on these panels.
 - **Lasting level steps in a few markets** move the estimate little; the differences are within about two standard errors.
 
 What this means for a decision: a geo-cells result from a test that ran into a season the history does not have (a holiday peak, a sale, a slump) carries an extra error of about one twentieth of the market-wide change in sales, in the direction of that change. The national holdout and the vendor split work on indexed series (§13.3) and are not expected to have it; that is not yet measured. An indexed option for geo cells is a candidate change, to be decided on this harness. Until then this is a stated limitation (§15).

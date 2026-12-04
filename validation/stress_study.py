@@ -12,7 +12,8 @@ far less noise than the difference between two sets of panels. One seed takes a 
 Arms:
   base      the panel as generated
   surge     a rise in every market's sales from day 10 of the test, full after 10 more days, about N(0.4, 0.12) per
-            market, absent from the history (a holiday season)
+            market, absent from the history (a holiday season). Orders stay whole numbers, rounded at random, so a
+            market with one order a day gets the same rise on average as a large one
   decline   the mirror image: sales fall by the same factor
   steps     10% of markets get a lasting level step exp(N(0, 0.2)) at a random date; this changes the history, so the
             arm is planned again on its own panel
@@ -71,7 +72,12 @@ def perturb(df: pd.DataFrame, arm: str, seed: int) -> pd.DataFrame:
         day = (pd.to_datetime(df.date) - pd.to_datetime(df.date).min()).dt.days.to_numpy()
         f = np.where(df.geo_id.isin(hit).to_numpy() & (day >= df.geo_id.map(when).fillna(10 ** 6).to_numpy()),
                      df.geo_id.map(size).fillna(1.0).to_numpy(), 1.0)
-    out["orders"] = np.rint(out["orders"].to_numpy() * f).astype(int)
+    # Whole orders, rounded at random so that every market keeps the full change on average. Rounding to the nearest whole
+    # number took most of a 40% rise away from a market with one order a day (1.4 rounds to 1), and about a third of the
+    # metro areas here sell under 3 a day: the change was then smaller in small markets than in large ones.
+    x = out["orders"].to_numpy() * f
+    whole = np.floor(x)
+    out["orders"] = (whole + (np.random.default_rng(8000 + seed).random(len(x)) < x - whole)).astype(int)
     if "revenue" in out.columns:
         out["revenue"] = out["revenue"].to_numpy() * f
     return out
@@ -236,7 +242,7 @@ def main() -> None:
     p.add_argument("--seeds", type=int, default=200)
     p.add_argument("--workers", type=int, default=4)
     p.add_argument("--coverage", action="store_true", help="calibrate the ranges with 40 placebo cells; adds coverage and verdict rates")
-    p.add_argument("--grid-scan", action="store_true", help="also count comparisons whose 90% region reached the first grid's edge")
+    p.add_argument("--grid-scan", action="store_true", help="also count comparisons whose 90%% region reached the first grid's edge")
     p.add_argument("--out", help="write one row per panel, arm and lift to this CSV file")
     a = p.parse_args()
     arms = ARMS if a.scenario == "all" else ("base", a.scenario)
