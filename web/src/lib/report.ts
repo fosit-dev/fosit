@@ -118,7 +118,7 @@ export function reportPdf({ plan, result: r, checks, mismatch, recomputed, shock
       w.para(latin(`${h.a_label} vs ${h.b_label} (${h.kpi})`), { bold: true, size: 10 });
       for (const [name, m] of Object.entries(h.metrics)) {
         const iv = m.intervals[levelKey(r)];
-        w.row(latin(h2hLabel(name, h.kpi)), latin(iv ? `${h2hValue(name, m.estimate, cur, h.kpi)} (${pct(r.decision_level, 0)} range ${rangeText(iv, (x) => h2hValue(name, x, cur, h.kpi))}): ${m.distinguishable ? "distinguishable" : "not distinguishable"}` : m.note));
+        w.row(latin(h2hLabel(name, h.kpi)), latin(iv ? `${h2hValue(name, m.estimate, cur, h.kpi)} (${pct(r.decision_level, 0)} range ${rangeText(iv, (x) => h2hValue(name, x, cur, h.kpi))}): ${r.interim ? "too early to compare" : m.distinguishable == null ? "not defined" : m.distinguishable ? "distinguishable" : "not distinguishable"}` : m.note));
       }
     }
     w.para("These ranges are deliberately cautious about naming a winner. \"Not defined\" means that the test could not find an end of the range.", { size: 8.5, color: [90, 95, 110] });

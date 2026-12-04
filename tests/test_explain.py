@@ -312,6 +312,7 @@ class ComparisonAnswers(unittest.TestCase):
         page = api.results_html(plan, r)
         self.assertNotIn("provisional_verdict", page)
         self.assertIn("too early", page)
+        self.assertIn('if (D.interim) return card("Is it worth the money?"', page)      # no "pays off" pill on an early read
         csv = r["csv"]
         self.assertIn("early read: no verdict", csv)
         self.assertNotIn(",positive,", csv)
@@ -325,6 +326,12 @@ class ComparisonAnswers(unittest.TestCase):
         page = api.results_html(plan, r)
         self.assertIn("This is an early read", page)
         self.assertNotIn(r["cells"][0]["verdict_reason"], page)
+        self.assertTrue(any(m["distinguishable"] for h in r["head_to_head"] for m in h["metrics"].values()))    # the old file called it
+        payload = explain.results_payload(plan, r)
+        for h in payload["head_to_head"]:                               # the page gets no call, and the file is left as it was
+            for m in h["metrics"].values():
+                self.assertIsNone(m["distinguishable"])
+        self.assertTrue(any(m["distinguishable"] for h in r["head_to_head"] for m in h["metrics"].values()))
 
     def test_an_old_results_file_gets_todays_wording(self):
         plan, sales, spend = example("null_effect")

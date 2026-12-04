@@ -88,7 +88,9 @@ export function h2hSentence(h: HeadToHead, name: string, m: H2HMetric, r: ReadRe
   const what = `${h2hLabel(name, h.kpi)} (${h.a_label} minus ${h.b_label})`;
   if (!iv) return `${what}: ${m.note}`;
   const range = rangeText(iv, (x) => h2hValue(name, x, currency, h.kpi));
-  const verdict = m.distinguishable ? "Distinguishable from zero" : "Not distinguishable on this evidence";
+  // An early read never calls a comparison (METHODOLOGY §8): the engine sends null, and an older results file sends a call
+  const verdict = r.interim ? "Too early to compare: this is an early read"
+    : m.distinguishable == null ? "Not defined" : m.distinguishable ? "Distinguishable from zero" : "Not distinguishable on this evidence";
   return `${what}: ${h2hValue(name, m.estimate, currency, h.kpi)} (${levelPct(r)} range: ${range}). ${verdict}.`;
 }
 

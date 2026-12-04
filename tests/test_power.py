@@ -36,6 +36,28 @@ class Power(unittest.TestCase):
     def test_money_without_mde(self):
         self.assertIsNone(W.money({"mde": None}, 1000)["detectable_icpa"])
 
+    def test_a_file_too_short_for_a_test_length_does_not_stop_the_search(self):
+        """A 14-week file has no past window for an 8-week test. That curve must carry every field a sized curve has:
+        the planner's ranking read `calibration_flag` and stopped with an error for every file under 17 weeks."""
+        from fosit import api
+        df, _ = synthetic.make_panel(n_geos=60, n_days=98, seed=4)
+        self.assertTrue(api.load_history(df.to_csv(index=False))["ok"])
+        out = api.find_designs({"durations": [21, 28, 42, 56], "n_candidates": 200, "power_designs": 1, "placebos": 0,
+                                "budgets": [25000, 25000], "seed": 3, "population": synthetic.population_for(df)})
+        self.assertTrue(out["designs"])
+        curves = {c["test_days"]: c for c in out["designs"][0]["power"]["cells"][0]["curves"]}
+        self.assertEqual(curves[56]["windows"], 0)
+        self.assertIsNone(curves[56]["mde"])
+        self.assertTrue(curves[56]["history_short"])
+        self.assertFalse(curves[56]["calibration_flag"])
+        self.assertEqual(set(curves[21]) - {"money", "baseline_daily", "baseline_test_total"}, set(curves[56]) - {"money"})
+
+    def test_a_season_index_needs_sales_in_both_stretches(self):
+        """§10.2: with no sales in last year's test weeks the index would be 0, and the note divided by it."""
+        from fosit import explain
+        self.assertIsNone(explain.season_note({"index": 0.0, "notable": True, "holiday": False}, "orders"))
+        self.assertIn("year-end holidays", explain.season_note({"index": 0.0, "notable": True, "holiday": True}, "orders"))
+
     def test_an_unsized_design_on_a_short_file_says_so(self):
         """§10.1: with less history before each past window than the plan uses, "no tested lift reaches the target" is
         often a limit of the simulation, not of the test. The curve and its note must say which case it is."""

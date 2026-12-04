@@ -274,7 +274,7 @@ function DesignCard({ d, rank, s, set, chosen }: { d: DesignResult; rank: number
                         <tr key={i}>
                           <td>{s.labels[i]}</td><td>{c.length}</td><td>{pct(d.shares[i])}</td><td>{pct(d.fit[i])}</td>
                           <td>{pct(cv?.mde)}<span className="small muted">{likelyRange(cv?.mde, cv?.mde_range)}</span></td><td>{orders ? cost(det[i], s.currency) : det[i]?.toFixed(2) ?? "–"}</td>
-                          <td>{cv ? `${pct(cv.false_positive_rate, 0)} of ${cv.windows} windows` : "–"}</td>
+                          <td>{cv && cv.windows > 0 ? `${pct(cv.false_positive_rate, 0)} of ${cv.windows} windows` : "–"}</td>
                         </tr>
                       );
                     })}

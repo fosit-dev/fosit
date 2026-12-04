@@ -481,6 +481,8 @@ function answerCard() {
 function worthCard() {
   const kpi = D.kpi;
   const key = String(D.decision_level);
+  // An early read gets no verdict (METHODOLOGY §8), so it gets no "pays off" either
+  if (D.interim) return card("Is it worth the money?", null, el("p", { class: "muted" }, "This is an early read. FOSIT answers this question when the data covers the whole plan."));
   const cells = D.cells.filter((c) => c.spend > 0 && c.kpis[kpi]);
   if (!cells.length) return card("Is it worth the money?", null, el("p", { class: "muted" }, "Add the spend file to see the cost of one extra order and if the ads pay off."));
   const orders = kpi === "orders";
@@ -719,7 +721,7 @@ function numbersCard() {
         el("td", {}, { delta_icpa: "Difference in cost per extra order", ratio_icpa: "Ratio of cost per extra order", delta_iroas: "Difference in return per 1 spent", delta_incremental_per_1000: "Difference in extra sales per 1,000 spent", delta_incremental: "Difference in extra sales" }[name] || name),
         el("td", {}, fin(m.estimate) ? num(m.estimate, 2) : "–"),
         ...levels.map((l) => el("td", {}, m.intervals[l] ? span(m.intervals[l], (x) => num(x, 2)) : "not defined")),
-        el("td", {}, m.distinguishable == null ? (D.interim ? "too early" : "–") : m.distinguishable ? "Yes" : "No"))))))));
+        el("td", {}, D.interim ? "too early" : m.distinguishable == null ? "–" : m.distinguishable ? "Yes" : "No"))))))));
   const w = D.window || {};
   const method = D.design === "crossover"
     ? `Two halves took turns with the ads on a random schedule. FOSIT compared log sales by half and by block, after each block's washout. A randomization test against every balanced schedule (${num((D.permutations || {}).n)}) gives the ranges. The test is exact only for "no effect at all". The ranges assume that the ads' effect is gone after the washout (half-life about ${D.fade_half_life || 3} days); a longer effect moves them down.`
@@ -751,16 +753,20 @@ function timelineCard() {
 }
 function sensitivityCard() {
   const S = (D.sensitivity || []).filter((s) => fin(s.mde) || fin(s.detectable_icpa));
-  if (!S.length) return null;
+  // §10.1: a group the planner could not size on a short sales file. That says nothing about the test itself.
+  const unsized = (D.sensitivity || []).filter((s) => !fin(s.mde) && s.history_short);
+  if (!S.length && !unsized.length && !D.season_note) return null;
   const orders = D.kpi === "orders";
   const live = S.filter((s) => s.points && s.points.length && fin(s.baseline_test_total) && s.baseline_test_total > 0);
   const lines = S.map((s) => {
+    if (!fin(s.mde) && s.history_short) return null;
     const parts = [`${s.label}: the test sees a lift of ${fin(s.mde) ? pct(s.mde) : "more than 50%"} or more`];
     if (orders && fin(s.detectable_icpa)) parts.push(`(one extra order for ${money(s.detectable_icpa)} or less)`);
     const r = fin(s.mde) && s.mde_range && fin(s.mde_range[0]) ? s.mde_range : null;      // §10.1 step 6
     const likely = !r ? "" : fin(r[1]) ? ` That number is not exact: it is likely between ${pct(r[0])} and ${pct(r[1])}.` : ` That number is not exact: it is likely ${pct(r[0])} or more.`;
     return el("li", {}, parts.join(" ") + ", 4 times out of 5." + likely);
-  });
+  }).filter(Boolean);
+  unsized.forEach((s) => lines.push(el("li", {}, `${s.label}: FOSIT could not work out how small an effect the test will see, because the sales file was short. This does not mean that the test is weak.`)));
   if (D.season_note) lines.push(el("li", {}, D.season_note));          // METHODOLOGY §10.2: the season of the test's weeks
   if (!live.length) return card("What can the test see?", null, el("ul", {}, lines));
   const ref = live.map((s) => orders ? s.detectable_icpa || s.budget / (s.mde * s.baseline_test_total) : s.mde * s.baseline_test_total / s.budget).filter(fin);

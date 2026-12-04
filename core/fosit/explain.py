@@ -86,13 +86,13 @@ def fade_note(c: dict) -> str | None:
             "If the effect lasts longer, the true number is higher still, and the range can miss it.")
 
 
-def carryover_table(r: dict) -> dict | None:
+def carryover_table(r: dict, assumed: float | None = None) -> dict | None:
     """§14.5: how low a crossover's number reads for four fade times, as a small table in plain words. The factors are
     the design's arithmetic with no noise (`crossover.carryover_rows`). FOSIT shows them and corrects nothing."""
     rows = (r.get("carryover") or {}).get("rows")
     if not rows:
         return None
-    assumed = r["carryover"].get("planning_half_life")
+    assumed = r["carryover"].get("planning_half_life") or assumed       # plans locked before the field: what the app assumes
     days = lambda h: f"{h:g} day" + ("" if h == 1 else "s")
     return {"title": "If the ads' effect lasts longer",
             "intro": ("FOSIT cannot measure how long the ads' effect lasts. "
@@ -295,7 +295,7 @@ def season_note(season: dict | None, kpi: str = "orders", design: str = "geo_cel
     nothing to say: the test's weeks looked like the weeks before them a year ago, or the file cannot tell and the
     test is not in the year-end holidays."""
     s = season or {}
-    idx = s.get("index")
+    idx = s.get("index") or None          # an index of 0 (no sales in those weeks last year) says nothing usable
     geo = design == "geo_cells"
     if idx is not None and s.get("notable"):
         up = idx > 1
@@ -337,7 +337,7 @@ def many_cells_note(r: dict) -> str | None:
 def summary(r: dict, c: dict) -> dict:
     """The answer first: one headline, one detail and one action per cell, plus the vendor comparison."""
     out = {"cells": [_cell_answer(cell, r, c) for cell in r["cells"]], "head_to_head": None, "notes": [],
-           "carryover": carryover_table(r)}
+           "carryover": carryover_table(r, fade_days(c))}
     pairs = [h for h in r.get("head_to_head", []) if h["kpi"] == r["primary_kpi"]]
     if len(pairs) == 1:
         out["head_to_head"] = _h2h_answer(pairs[0], r, c)
@@ -480,7 +480,7 @@ def sensitivity(c: dict, appendix: dict | None) -> list[dict]:
         m = by_label.get(cell["label"], {})
         out.append({"label": "The campaign" if design_kind(c) == "crossover" else cell["label"], "budget": cell["budget"],
                     "mde": m.get("mde", planned.get(cell["id"])), "mde_range": m.get("mde_range"),
-                    "detectable_icpa": m.get("detectable_icpa"),
+                    "history_short": bool(m.get("history_short")), "detectable_icpa": m.get("detectable_icpa"),
                     "baseline_test_total": m.get("baseline_test_total"), "points": m.get("points") or []})
     return out
 
@@ -534,12 +534,17 @@ def results_payload(plan: dict, result: dict, names: dict | None = None, checks:
                                                    "intervals", "spend") if kk in v}
                           for k, v in cell["kpis"].items()},
                       "series": m["series"]})
+    comparisons = result["head_to_head"]
+    if result["interim"]:       # an early read made before early reads lost their comparison: show none (§8)
+        comparisons = [h if all("provisional_distinguishable" in m for m in h["metrics"].values()) else
+                       {**h, "metrics": {k: {**m, "provisional_distinguishable": m.get("distinguishable"), "distinguishable": None}
+                                         for k, m in h["metrics"].items()}} for h in comparisons]
     p.update({"fingerprint": plan["hash"]["value"], "summary": summary(result, c),
               "groups": groups(c, plan.get("appendix"), names), "schedule": schedule_rows(c),
               "too_large_note": too_large_from(plan.get("appendix"), names),
               "block_days": c.get("design", {}).get("block_days"), "washout_days": c.get("design", {}).get("washout_days"),
               "interim": result["interim"], "window": result["window"], "decision_level": result["decision_level"],
-              "levels": result["levels"], "cells": cells, "head_to_head": result["head_to_head"],
+              "levels": result["levels"], "cells": cells, "head_to_head": comparisons,
               "checks": checks if checks is not None else result["checks"], "plan_ok": plan_ok,
               "decision": c["decision"], "method": c["method"], "permutations": result.get("permutations"),
               "engine": c["tool"].get("core_sha256", "")})

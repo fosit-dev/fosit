@@ -15,7 +15,7 @@ export type PowerCurve = {
   mde: number | null;
   /** How far `mde` can move with this few windows: [low, high], high null when the tested lifts do not reach it (§10.1 step 6). */
   mde_range?: [number, number | null] | null;
-  false_positive_rate?: number;
+  false_positive_rate?: number | null;
   calibration_flag?: boolean;
   baseline_daily?: number;
   baseline_test_total?: number;

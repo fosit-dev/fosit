@@ -195,8 +195,10 @@ class PowerSimulator:
         """Power at 0 (false-positive rate), the coarse grid, and a bisection around the target crossing."""
         cfg = self.cfg
         windows = self._windows(cell, test_days)
-        if not windows:
-            return {"test_days": test_days, "windows": 0, "points": [], "mde": None,
+        if not windows:     # every field a sized curve has, so that ranking and the screens need no special case
+            return {"test_days": test_days, "pre_days": simulation_pre_days(cfg, self.panel.n_days, test_days + cfg.cooldown_days),
+                    "windows": 0, "placebo_quantile": None, "points": [], "mde": None, "mde_range": None,
+                    "false_positive_rate": None, "calibration_flag": False, "history_short": True,
                     "note": "History too short for any placebo window of this length."}
         q = self._placebo_q(cell, test_days)
         points = {0.0: self._power(windows, 0.0, q)}
@@ -274,7 +276,7 @@ def season(panel: Panel, kpi: str, test_start: str, test_days: int) -> dict:
     if base[0] >= first and then[0] >= first and then[1] <= last:
         b = float(total[panel.day(base[0]): panel.day(base[1]) + 1].mean())
         t = float(total[panel.day(then[0]): panel.day(then[1]) + 1].mean())
-        index = t / b if b > 0 else None
+        index = t / b if b > 0 and t > 0 else None
     return {"index": index, "holiday": holiday, "notable": index is not None and abs(index - 1) >= SEASON_GAP,
             "last_year": [then[0].strftime("%Y-%m-%d"), then[1].strftime("%Y-%m-%d")] if index is not None else None}
 

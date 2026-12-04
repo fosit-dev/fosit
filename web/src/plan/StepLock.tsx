@@ -112,7 +112,7 @@ export function StepLock({ s, set, onRead }: Props) {
         ...(season?.note ? { season: { index: season.index, holiday: season.holiday, notable: season.notable, last_year: season.last_year } } : {}),
         mde: commitment.cells.map((cell, k) => {
           const cv = curveFor(d, setFor(k), s.duration);
-          return { label: cell.label, test_days: s.duration, mde: cv?.mde ?? null, mde_range: cv?.mde_range ?? null, detectable_icpa: detectableIcpa(cv, cell.budget), windows: cv?.windows ?? 0, false_positive_rate: cv?.false_positive_rate ?? null,
+          return { label: cell.label, test_days: s.duration, mde: cv?.mde ?? null, mde_range: cv?.mde_range ?? null, history_short: !!cv?.history_short, detectable_icpa: detectableIcpa(cv, cell.budget), windows: cv?.windows ?? 0, false_positive_rate: cv?.false_positive_rate ?? null,
             baseline_test_total: cv?.baseline_test_total ?? null, points: cv?.points ?? [] };
         }),
         search_settings: s.result!.settings,

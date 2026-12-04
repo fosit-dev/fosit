@@ -462,6 +462,7 @@ def build_commitment(work: dict, d: dict, a) -> tuple[dict, dict]:
                            **({"holdout_share": d["control_share"]} if holdout else {})},
                 "mde": [{"label": cells[k]["label"], "test_days": days, "mde": mde[order.index(k)],
                          "mde_range": (curves[order.index(k)] or {}).get("mde_range"),
+                         "history_short": bool((curves[order.index(k)] or {}).get("history_short")),
                          "detectable_icpa": (curves[order.index(k)] or {}).get("money", {}).get("detectable_icpa"),
                          "baseline_test_total": (curves[order.index(k)] or {}).get("baseline_test_total"),
                          "points": (curves[order.index(k)] or {}).get("points") or []} for k in range(n)],
@@ -677,6 +678,7 @@ def cmd_read(a) -> None:
                          f"{est} ({pct(r['decision_level'], 0)} range: "
                          f"{rng(m['intervals'].get(lv), lambda x: f'{x:,.2f}')}). "
                          + ("Too early to compare: this is an early read." if r["interim"] else
+                            "Not defined: the test could not find an end of the range." if m["intervals"].get(lv) is None else
                             f"{'Distinguishable from zero' if m['distinguishable'] else 'Not distinguishable on this evidence'}."))
     lines += ["", "## Honesty checks", "", "| | Check | Detail |", "|---|---|---|"]
     lines += [f"| {s} | {t} | {d} |" for s, t, d in checks]

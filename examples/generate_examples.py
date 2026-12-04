@@ -71,6 +71,7 @@ def core_sha256() -> str:
         for p, arc in sorted(paths, key=lambda x: x[1]):
             info = zipfile.ZipInfo(arc, (1980, 1, 1, 0, 0, 0))
             info.compress_type = zipfile.ZIP_DEFLATED
+            info.create_system = 3              # the same bytes on Windows, as the site's and the skill's recipe
             info.external_attr = 0o644 << 16
             with open(p, "rb") as f:
                 z.writestr(info, f.read())
