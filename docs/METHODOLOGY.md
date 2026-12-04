@@ -134,6 +134,61 @@ $$\text{fit error (nRMSE)} = \frac{\sqrt{\frac{1}{T_0}\sum_{t \le T_0} (Y_{1t} -
 
 Reported per cell and per KPI, and checked against the plan's threshold ([§11](#11-honesty-checks-read)). We also report the **holdout** version used at planning time ([§9](#9-market-selection-plan)), which is a more honest measure because it isn't fitted on the days it scores.
 
+### 4.6 Candidate: donors at the cell's level
+
+> **In plain English:** The twin copies the control markets' ups and downs in orders, and one fixed number corrects for the cell being larger or smaller than its twin. When sales rise everywhere during the test, a fixed number is not enough: the cell rises by a share of its own size, and the twin by the same share of a smaller size. This option first brings every control market to the cell's size, so the twin follows moves in percent. It is built and measured, and it is **off**: no plan uses it until that is decided.
+
+**What it does.** Before the demeaning of §4.1, each donor is multiplied by one constant that puts its pre-period average at the cell's:
+
+$$Y^{s}_{jt} = \frac{\bar Y_{1,\text{pre}}}{\bar Y_{j,\text{pre}}} \, Y_{jt}$$
+
+Everything after that is unchanged (§4.1 to §4.5, §5, §6). The synthetic-control weights sum to one and the ridge adjustment sums to zero, so the twin's level is now the cell's. A change that multiplies every market's sales by $1+g$ during the test then moves the twin by $g\,\bar Y_{1,\text{pre}}$, as it moves the cell. Without the scaling the twin moves by $g \sum_j \hat w_j \bar Y_{j,\text{pre}}$, and the estimate keeps $g$ times the gap between the two levels (§5.7). It is the national holdout's indexing (§13.3) in the cell's own units: orders stay orders, so the business metrics of §6 need no translation.
+
+**How it is switched.** A plan asks for it with `method.donor_scale = "cell_level"`. The read, its placebo cells (§5.6) and the power simulation (§10, `find_designs` option `donor_scale`) then all use scaled donors, so the plan is sized as it will be read. A plan without the field is read exactly as before. The plan schema does not allow the field yet, so the app and the skill cannot lock such a plan: today only the validation studies use it (`--donor-scale cell_level`).
+
+**Evidence under a season** (`validation/stress_study.py --donor-scale cell_level`: the 200 metro panels of §5.7, planned and read with scaled donors). Difference from the unchanged panel on the same seed, mean ± standard error; in brackets, the same figure without scaling (§5.7):
+
+| Test period | No effect: estimate, as a share of the cell's sales | True lift 10%: error of the estimate | True lift 25% | True lift = planned MDE |
+|---|---|---|---|---|
+| surge | **+0.19 ± 0.12** (+1.33 ± 0.16) | +3.5 ± 1.6 (+12.3 ± 2.1) | +1.4 ± 0.7 (+5.0 ± 0.8) | +2.5 ± 1.2 (+8.9 ± 1.6) |
+| decline | **−0.15 ± 0.09** (−1.32 ± 0.13) | −3.1 ± 1.3 (−12.5 ± 1.8) | −1.2 ± 0.5 (−5.0 ± 0.7) | −2.3 ± 0.9 (−8.8 ± 1.4) |
+| level steps | −0.20 ± 0.25 (−0.38 ± 0.25) | −7.0 ± 3.5 (−3.9 ± 3.5) | −2.8 ± 1.4 (−1.5 ± 1.4) | −3.0 ± 3.0 (+0.3 ± 3.3) |
+
+On the unchanged panel the two read alike: +0.27% ± 0.17 of sales with no effect (+0.29 ± 0.18 without scaling), +4.0% ± 2.4 at a 10% lift (+3.4 ± 2.5), +1.6% ± 1.0 at 25% (+1.3 ± 1.0). With the ranges calibrated as a locked plan's are (in brackets, without scaling, where §5.7 has the figure):
+
+| Test period | No effect: "positive" (nominal 5%) | Lift 10%: range covers the truth / "positive" | Lift 25% | Lift = planned MDE (plan aims at 80%) |
+|---|---|---|---|---|
+| unchanged | 4.8% (5.2%) | 96.0% / 70.0% (94.0% / 70.5%) | 98.5% / 99.0% | 97.1% / 93.7% (95.9% / 89.8%) |
+| surge | 4.2% (4.5%) | 97.5% / 61.0% (97.0% / 68.5%) | 99.0% / 98.5% | 98.3% / 90.8% (98.0% / 87.8%) |
+| decline | 4.2% | 95.0% / 62.0% | 98.5% / 98.0% | 97.7% / 89.7% |
+| level steps | 4.5% | 95.5% / 65.5% | 98.5% / 99.0% | 97.5% / 90.1% |
+
+What this shows:
+
+- **The season's error falls to about a seventh.** The surge adds 0.19% of the cell's sales to the estimate where it added 1.33%, and the decline takes 0.15% where it took 1.32%. Both are within about two standard errors of zero. A true 10% lift under the surge reads 3.5% of the lift too high, where it read 12% too high.
+- **The honesty checks hold.** "Positive" with no effect is 4.2% to 4.8% in the four test periods, and the ranges cover the truth 95% of the time or more.
+- **Lasting level steps in a few markets are not helped.** At a 10% lift that arm reads 7.0% ± 3.5 below the unchanged panel, two standard errors; without scaling it is −3.9 ± 3.5.
+- **A small lift under a season is called less often.** A true 10% lift under the surge is "positive" in 61.0% of tests, against 68.5% without scaling and 70.0% with no surge. Without scaling the surge pushes the estimate up, which helps a small lift over the line; that help is the error being removed.
+- **Sizing.** With scaled donors the planner could not size the first design in 26 of the 200 panels, against 53 (§10.1). The median planned MDE of the sized plans is 18.8%, against 17.5%; the two medians are over different sets of plans.
+
+**Evidence with no season** (`validation/calibration_study.py --design cells --donor-scale cell_level`: the two-cell panels of §5.6, placebo calibration on; in brackets, without scaling):
+
+| Data | Plans with an MDE | Covers zero, no effect (90% nominal) | "Positive", no effect (5% nominal) | Planned MDE detected (80% planned) | Median planned MDE |
+|---|---|---|---|---|---|
+| 51 states (200 panels) | 176 (162) | 93.2% (94.2%) | 4.5% (3.8%) | 82.4% (80.2%) | 15.6% (15.9%) |
+| 250 metros (200 panels) | 174 (147) | 93.2% (92.0%) | 4.8% (5.2%) | 93.7% (89.8%) | 18.8% (17.5%) |
+
+When the test period is like the history, scaling changes little: coverage and false positives are within a point or so of the unscaled figures on both kinds of panel, and the planned MDE is detected at least as often as planned. More plans get an MDE on the 18-week history (§10.1). The head-to-head region still covers the true difference (99.5% and 100% with no effect).
+
+**What turning it on would mean.** It is a change to the estimator, so it is a decision and not a fix:
+
+- The default would no longer be the model that GeoLift fits by default. The gating comparison of §12 would stay on the unscaled path and keep checking the engine; the scaled path would rest on FOSIT's own simulations, as the national holdout does.
+- A plan would lock one more field. The schema, the lock step in the app and the skill, the plan page and the report would each have to carry it and say which twin was used. Plans locked before would read as locked.
+- The market search scores and gates twins without scaling (§9.3), and the plan's fit limit for the Read check comes from those scores. Both would have to use the scaled twin. In the studies above the search and its gates are unscaled, the sizing and the read are scaled, and no fit limit is set.
+- The evidence is synthetic: two cells, one surge shape, one decline, level steps.
+
+**Status: off.** `validation/stress_study.py` and `validation/calibration_study.py` take `--donor-scale cell_level`; `tests/test_donor_scale.py` holds the option's behaviour.
+
 ---
 
 ## 5. Uncertainty: conformal inference
@@ -254,11 +309,12 @@ What this shows:
 - **The honesty checks hold.** False positives stay at the nominal rate and the calibrated ranges cover the truth at least as often as planned: placebo cells meet the same surge, so the ranges widen with it. Detection at the planned MDE is 88% to 90% against a planned 80%, so the planned MDE is not optimistic on these panels.
 - **Lasting level steps in a few markets** move the estimate little; the differences are within about two standard errors.
 
-What this means for a decision: a geo-cells result from a test that ran into a season the history does not have (a holiday peak, a sale, a slump) carries an extra error of about one twentieth of the market-wide change in sales, in the direction of that change. The national holdout and the vendor split work on indexed series (§13.3) and are not expected to have it; that is not yet measured. An indexed option for geo cells is a candidate change, to be decided on this harness. Until then this is a stated limitation (§15).
+What this means for a decision: a geo-cells result from a test that ran into a season the history does not have (a holiday peak, a sale, a slump) carries an extra error of about one twentieth of the market-wide change in sales, in the direction of that change. The national holdout and the vendor split work on indexed series (§13.3) and are not expected to have it; that is not yet measured. Bringing each donor to the cell's level takes most of this error away on the same panels (§4.6: +0.19% ± 0.12 of sales where the surge added +1.33%). That option is built and off; turning it on is an open decision. Until then this is a stated limitation (§15).
 
 ```
 python validation/stress_study.py --seeds 200 --workers 6                         # point estimates, all four arms
 python validation/stress_study.py --seeds 200 --workers 6 --scenario surge --coverage --grid-scan
+python validation/stress_study.py --seeds 200 --workers 6 --coverage --donor-scale cell_level     # §4.6, all four arms
 ```
 
 About 20 seconds a panel on one core (12 minutes for 200 panels on 6 cores). The second command also reports the comparison scan quoted in §7.2. `.github/workflows/validation.yml` runs the study on manual dispatch.
@@ -766,7 +822,7 @@ The shipped example `examples/crossover_small` (about 100 orders a day, lift 1.5
 - **Linear budget response:** power-by-budget curves assume no saturation (§10.2).
 - **Lift % uncertainty:** treats the counterfactual total as fixed (§6).
 - **Short histories:** under 8 weeks of pre-period, fit and power estimates are unreliable. FOSIT warns but doesn't block.
-- **A season inside the test window (geo cells, §5.7).** A market-wide rise or fall in sales during the test that the history does not have (a holiday peak, a sale, a slump) moves a geo-cells estimate by about one twentieth of that change, in its direction: with sales about 23% above normal over the read, about 1.3% of the cell's sales. False positives and coverage hold; the best estimate of a small lift is what moves. A change that hits only some markets is what the external-shocks check asks about.
+- **A season inside the test window (geo cells, §5.7).** A market-wide rise or fall in sales during the test that the history does not have (a holiday peak, a sale, a slump) moves a geo-cells estimate by about one twentieth of that change, in its direction: with sales about 23% above normal over the read, about 1.3% of the cell's sales. False positives and coverage hold; the best estimate of a small lift is what moves. A change that hits only some markets is what the external-shocks check asks about. A fix is built and measured but off (§4.6).
 - **Out of scope for v1:** household-level holdouts, time-series-only reads without controls (for example, a past campaign that ran nationwide with no market held out), MMM (see README roadmap).
 - **National holdout:** the effect is measured in the holdout and applied to the campaign markets, which assumes the ads would have worked the same way there (§13.4).
 - **Crossover carryover (§14.3, §14.5).** Halves taking turns assumes that the ads' effect fades within days. Even then, its estimate of extra orders is about 20% low (2-week blocks); if the effect lasts longer than assumed, the estimate falls further, the range can miss the truth, and "no detectable lift" can be wrong. The low end of the range held in simulation. The read states the assumed half-life with every result, and shows how low the number reads for four fade times, but does not correct for it.

@@ -182,7 +182,9 @@ def find_designs(config: dict, progress=None) -> dict:
     design ("geo_cells" | "national_holdout": then share_min/share_max bound the holdout's
     share and every other market goes to one of the n_cells cells, §13),
     fit_period ("day" | "week" | "auto", default auto: judge twin fit on weekly totals when the
-    smallest group would sell under SMALL_GROUP_ORDERS orders a day, §9.3).
+    smallest group would sell under SMALL_GROUP_ORDERS orders a day, §9.3),
+    donor_scale ("cell_level": geo cells are sized with each donor at the cell's level, §4.6; the plan
+    must then lock method.donor_scale = "cell_level" so the read does the same).
     """
     if config.get("design") == "crossover":
         return find_crossover(config, progress)
@@ -218,6 +220,7 @@ def find_designs(config: dict, progress=None) -> dict:
         statistic=config.get("statistic", "abs_sum"), permutations=perms,
         power_target=float(config.get("power_target", 0.80)),
         placebos=int(config.get("placebos", placebo.N_PLACEBOS)), seed=int(config.get("seed", 0)),
+        scale_donors=config.get("donor_scale") == "cell_level" and not holdout,
     )
     budgets = [float(b) for b in config.get("budgets", [])] or [0.0] * sel_cfg.n_cells
     n_power = int(config.get("power_designs", 5))

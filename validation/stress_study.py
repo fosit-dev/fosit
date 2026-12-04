@@ -83,11 +83,12 @@ def perturb(df: pd.DataFrame, arm: str, seed: int) -> pd.DataFrame:
     return out
 
 
-def plan(df: pd.DataFrame, seed: int, placebos: int) -> tuple[dict, float | None] | None:
+def plan(df: pd.DataFrame, seed: int, placebos: int, donor_scale: str | None = None) -> tuple[dict, float | None] | None:
     """Plan on the history only, as the app does. Returns the top design and its planned minimum detectable lift."""
     api.load_history(df[df.date < TEST_START].to_csv(index=False), "cbsa")
     found = api.find_designs({"design": "geo_cells", "n_cells": 2, "pre_days": PRE, "durations": [TEST_DAYS], "seed": seed,
-                              "budgets": [100000] * 2, "power_designs": 3, "placebos": placebos, "fit_period": "auto"})
+                              "budgets": [100000] * 2, "power_designs": 3, "placebos": placebos, "fit_period": "auto",
+                              "donor_scale": donor_scale})
     if not found["designs"]:
         return None
     d = found["designs"][0]
@@ -102,7 +103,8 @@ def level_gap(panel, c: dict) -> float:
     d = c["dates"]
     pre = np.arange(panel.day(d["pre_start"]), panel.day(d["pre_end"]) + 1)
     post = np.arange(panel.day(d["test_start"]), panel.day(d["cooldown_end"]) + 1)
-    s = cell_series(panel, "orders", sorted(c["cells"][0]["geo_ids"]), c["control"]["geo_ids"], pre, post, 0.5)
+    s = cell_series(panel, "orders", sorted(c["cells"][0]["geo_ids"]), c["control"]["geo_ids"], pre, post, 0.5,
+                    c["method"].get("donor_scale") == "cell_level")     # the series the read uses
     est = estimate(s, "abs_sum", (0.9,), True, kpi="orders")
     w = np.array([est.weights.get(g, 0.0) for g in s.donors])
     m1, m0 = float(s.y1[: s.n_pre].mean()), s.Y0[:, : s.n_pre].mean(axis=1)
@@ -128,17 +130,17 @@ def grid_scan_row(panel, c: dict) -> dict:
 
 
 def one_seed(args) -> list[dict]:
-    seed, arms, coverage, grid_scan = args
+    seed, arms, coverage, grid_scan, donor_scale = args
     t0 = time.time()
     placebos = 40 if coverage else 0
     base = panel_for("cbsa", seed)
     plans = {}
-    shared = plan(base, seed, 40)           # the plan itself is always made as the app makes it, placebo cells included
+    shared = plan(base, seed, 40, donor_scale)   # the plan itself is always made as the app makes it, placebo cells included
     rows = []
     for arm in arms:
         data = perturb(base, arm, seed)
         if arm == "steps":                  # the history changed, so this arm gets its own plan
-            plans[arm] = plan(data, seed, 40)
+            plans[arm] = plan(data, seed, 40, donor_scale)
         else:
             plans[arm] = shared
         if plans[arm] is None:
@@ -147,6 +149,8 @@ def one_seed(args) -> list[dict]:
         d, mde = plans[arm]
         c = commitment_for(d, seed, placebos, mde)      # mde is None for a plan that cannot be sized
         in_test = data.date.between(TEST_START, TEST_END)
+        if donor_scale:
+            c["method"]["donor_scale"] = donor_scale
         m0, m1 = data.geo_id.isin(d["cells"][0]) & in_test, data.geo_id.isin(d["cells"][1]) & in_test
         gap = None
         for name, lift in {**FIXED_LIFTS, **({"MDE": mde} if mde else {})}.items():
@@ -223,7 +227,9 @@ def summarise(r: pd.DataFrame, arms, coverage: bool) -> None:
         both = b.merge(s[["estimate", "sales"]], left_index=True, right_index=True, suffixes=("", "_surge")).dropna(subset=["level_gap"])
         moved = both.estimate_surge / both.sales_surge - both.estimate / both.sales
         missed = both.level_gap * both.surge_mean
-        if len(both) > 2:
+        if len(both) > 2 and both.level_gap.abs().max() < 1e-9:
+            print("\n  Why: with donors at the cell's level the twin's level equals the cell's, so no share of a rise is missed.")
+        elif len(both) > 2:
             print(f"\n  Why: the twin's level sits {both.level_gap.mean():+.1%} from the cell's on average (the fixed effect's share).")
             print(f"    correlation of (gap x surge) with the surge's error, across panels: {np.corrcoef(missed, moved)[0, 1]:+.2f}")
     if "edge_at_90" in r:
@@ -244,14 +250,16 @@ def main() -> None:
     p.add_argument("--coverage", action="store_true", help="calibrate the ranges with 40 placebo cells; adds coverage and verdict rates")
     p.add_argument("--grid-scan", action="store_true", help="also count comparisons whose 90%% region reached the first grid's edge")
     p.add_argument("--out", help="write one row per panel, arm and lift to this CSV file")
+    p.add_argument("--donor-scale", choices=["cell_level"], help="plan and read with each donor at the cell's level (METHODOLOGY §4.6)")
     a = p.parse_args()
     arms = ARMS if a.scenario == "all" else ("base", a.scenario)
     t0 = time.time()
     with ProcessPoolExecutor(a.workers) as pool:
-        rows = [r for rs in pool.map(one_seed, [(s, arms, a.coverage, a.grid_scan) for s in range(a.seeds)]) for r in rs]
+        rows = [r for rs in pool.map(one_seed, [(s, arms, a.coverage, a.grid_scan, a.donor_scale) for s in range(a.seeds)]) for r in rs]
     r = pd.DataFrame(rows)
     print(f"stress study: 250 metro areas, two cells, {a.seeds} panels, arms {', '.join(arms)}; "
-          f"{'calibrated ranges (40 placebo cells)' if a.coverage else 'point estimates (no placebo cells at the read)'}")
+          f"{'calibrated ranges (40 placebo cells)' if a.coverage else 'point estimates (no placebo cells at the read)'}"
+          f"{'; donors at the cell level' if a.donor_scale else ''}")
     summarise(r, arms, a.coverage)
     print(f"\n  python {sys.version.split()[0]}, numpy {np.__version__}, pandas {pd.__version__}; "
           f"{time.time() - t0:.0f} s in all, {r.groupby('seed').seconds.max().median():.1f} s per panel")

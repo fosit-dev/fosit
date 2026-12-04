@@ -60,8 +60,14 @@ def screen_donors(panel: Panel, kpi: str, donor_geos, pre_cols: np.ndarray,
 
 
 def cell_series(panel: Panel, kpi: str, cell_geos, donor_geos, pre_cols: np.ndarray, post_cols: np.ndarray,
-                min_nonzero_share: float = DONOR_MIN_NONZERO_SHARE) -> CellSeries:
-    """Assemble y1 / Y0 for the given pre-period and measurement-window column indices."""
+                min_nonzero_share: float = DONOR_MIN_NONZERO_SHARE, scale_donors: bool = False) -> CellSeries:
+    """Assemble y1 / Y0 for the given pre-period and measurement-window column indices.
+
+    scale_donors (§4.6, a plan's method.donor_scale = "cell_level"): each donor is multiplied by a constant that puts
+    its pre-period average at the cell's. The twin then follows the donors' relative movement, so a rise or fall in
+    every market's sales during the test moves the twin as much as the cell. Without it, the fixed effect takes out
+    the gap between the cell's level and its twin's as a constant, and such a rise leaves that gap's share of it in
+    the estimate (§5.7)."""
     cols = np.concatenate([pre_cols, post_cols])
     donors, dropped = screen_donors(panel, kpi, sorted(donor_geos), pre_cols, min_nonzero_share)
     if not donors:
@@ -69,6 +75,11 @@ def cell_series(panel: Panel, kpi: str, cell_geos, donor_geos, pre_cols: np.ndar
     mat = panel.kpis[kpi]
     y1 = mat[np.ix_(panel.rows(cell_geos), cols)].mean(axis=0)
     Y0 = mat[np.ix_(panel.rows(donors), cols)]
+    if scale_donors:
+        m1 = float(y1[: len(pre_cols)].mean())
+        m0 = Y0[:, : len(pre_cols)].mean(axis=1, keepdims=True)
+        if m1 > 0:                      # a cell with no sales before the test has no level to bring the donors to
+            Y0 = Y0 * np.where(m0 > 0, m1 / np.where(m0 > 0, m0, 1.0), 1.0)
     return CellSeries(y1, Y0, donors, dropped, len(cell_geos), len(pre_cols), len(post_cols), panel.dates[cols])
 
 

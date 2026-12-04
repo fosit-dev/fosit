@@ -303,6 +303,7 @@ def run_read(panel: Panel, commitment: dict, spend: SpendData | None, today: str
     perms = _perms(method)
     fixed_effects = bool(method.get("fixed_effects", True))
     min_nonzero = float(method.get("donor_min_nonzero_share", 0.5))
+    scale_donors = method.get("donor_scale") == "cell_level"       # §4.6; plans without the field read as before
 
     errors = []
     first, last = panel.dates[0], panel.dates[-1]
@@ -357,7 +358,7 @@ def run_read(panel: Panel, commitment: dict, spend: SpendData | None, today: str
                                        method.get("test_statistic", "abs_sum"), levels, fixed_effects, perms, min_nonzero)
                 series = est.series
             else:
-                series = cell_series(panel, kpi, sorted(plan_geos[cell["id"]]), control, pre_cols, post_cols, min_nonzero)
+                series = cell_series(panel, kpi, sorted(plan_geos[cell["id"]]), control, pre_cols, post_cols, min_nonzero, scale_donors)
                 est = estimate(series, method.get("test_statistic", "abs_sum"), levels, fixed_effects, kpi=kpi, perms=perms)
             cal = None
             if n_placebos:
@@ -365,7 +366,8 @@ def run_read(panel: Panel, commitment: dict, spend: SpendData | None, today: str
                 z = placebo_errors(panel, kpi, len(control) if holdout else len(plan_geos[cell["id"]]),
                                    sorted(plan_geos[cell["id"]]) if holdout else control, pre_cols, post_cols,
                                    holdout=holdout, n=n_placebos, seed=[int(method.get("seed", 0)), ci, ki],
-                                   fixed_effects=fixed_effects, min_nonzero_share=min_nonzero)
+                                   fixed_effects=fixed_effects, min_nonzero_share=min_nonzero,
+                                   scale_donors=scale_donors and not holdout)
                 cal = calibrate(target, z, levels)
             work[(kpi, cell["id"])] = {"id": cell["id"], "series": series, "est": est, "spend": spend_by.get(cell["id"]),
                                        "placebo": cal.to_dict() if cal else ({"n": 0} if n_placebos else None)}

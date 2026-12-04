@@ -71,19 +71,22 @@ def commitment_for(d: dict, seed: int, placebos: int, mde: float | None, holdout
 
 
 def one_seed(args) -> list[dict]:
-    seed, design, unit, placebos, orders_per_day, fit_period = args
+    seed, design, unit, placebos, orders_per_day, fit_period, donor_scale = args
     holdout = design in ("holdout", "split")
     df = panel_for(unit, seed, orders_per_day)
     api.load_history(df[df.date < TEST_START].to_csv(index=False), unit)
     n_cells = 1 if design == "holdout" else 2
     found = api.find_designs({"design": "national_holdout" if holdout else "geo_cells", "n_cells": n_cells,
                               "pre_days": PRE, "durations": [TEST_DAYS], "seed": seed, "budgets": [100000] * n_cells,
-                              "power_designs": 3, "placebos": placebos, "fit_period": fit_period})
+                              "power_designs": 3, "placebos": placebos, "fit_period": fit_period,
+                              "donor_scale": donor_scale})
     if not found["designs"]:
         return [{"cell": "none", "fit_period": found["fit_period"]}]
     d = found["designs"][0]
     mde = d["power"]["cells"][0]["curves"][0]["mde"]        # None: no tested lift reaches the power target
     commitment = commitment_for(d, seed, placebos, mde, holdout)
+    if donor_scale:
+        commitment["method"]["donor_scale"] = donor_scale       # §4.6: plan and read with donors at the cell's level
     test_end = TEST_END
     out = []
     for multiple in (0.0, 1.0) if mde else (0.0,):          # no planned MDE, no "lift = MDE" read
@@ -112,14 +115,17 @@ def main() -> None:
     p.add_argument("--design", choices=["cells", "holdout", "split"], default="holdout")
     p.add_argument("--unit", choices=["state", "cbsa"], default="state")
     p.add_argument("--seeds", type=int, default=200)
+    p.add_argument("--donor-scale", choices=["cell_level"], help="geo cells: plan and read with each donor at the cell's level (§4.6)")
     p.add_argument("--placebos", type=int, default=40)
     p.add_argument("--workers", type=int, default=4)
     p.add_argument("--orders-per-day", type=float, help="national orders a day for state panels (default about 6,500)")
     p.add_argument("--fit-period", choices=["auto", "day", "week"], default="auto", help="how the planner judges twin fit (§9.3)")
     p.add_argument("--out", help="save one row per read to this CSV file")
     a = p.parse_args()
+    if a.donor_scale:
+        print("Planned and read with each donor at the cell's level (donor_scale = cell_level, METHODOLOGY §4.6):")
     with ProcessPoolExecutor(a.workers) as pool:
-        rows = [r for rs in pool.map(one_seed, [(s, a.design, a.unit, a.placebos, a.orders_per_day, a.fit_period)
+        rows = [r for rs in pool.map(one_seed, [(s, a.design, a.unit, a.placebos, a.orders_per_day, a.fit_period, a.donor_scale)
                                                for s in range(a.seeds)]) for r in rs]
     r = pd.DataFrame(rows)
     if a.out:

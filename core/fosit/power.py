@@ -47,6 +47,8 @@ class PowerConfig:
     # Placebo calibration (§5.6): a detection must also clear the placebo range, so the MDE matches the Read module.
     placebos: int = 0
     seed: int = 0
+    # Geo cells only (§4.6): donors at the cell's pre-period level, as the read will use them.
+    scale_donors: bool = False
 
 
 def simulation_pre_days(cfg: PowerConfig, n_days: int, n_post: int) -> int:
@@ -139,7 +141,8 @@ class PowerSimulator:
             if cfg.holdout:
                 series = holdout_series(self.panel, cfg.kpi, self.control, cell, pre_cols, post_cols, cfg.donor_min_nonzero_share)[0]
             else:
-                series = cell_series(self.panel, cfg.kpi, cell, self.control, pre_cols, post_cols, cfg.donor_min_nonzero_share)
+                series = cell_series(self.panel, cfg.kpi, cell, self.control, pre_cols, post_cols, cfg.donor_min_nonzero_share,
+                                     cfg.scale_donors)
             lam, _ = ascm.select_lambda(series.y1, series.Y0, pre_days, cfg.fixed_effects)
             pre = ascm.fit(series.y1, series.Y0, pre_days, lam=lam, fixed_effects=cfg.fixed_effects)
             out.append(_Window(series.y1, series.Y0, lam, pre.counterfactual, n_post, test_days,
@@ -160,7 +163,8 @@ class PowerSimulator:
         size, pool = (len(self.control), cell) if cfg.holdout else (len(cell), self.control)
         z = placebo_errors(self.panel, cfg.kpi, size, pool, np.arange(s - pre_days, s), np.arange(s, s + n_post),
                            holdout=cfg.holdout, n=cfg.placebos, seed=[cfg.seed, test_days, len(cell)],
-                           fixed_effects=cfg.fixed_effects, min_nonzero_share=cfg.donor_min_nonzero_share)
+                           fixed_effects=cfg.fixed_effects, min_nonzero_share=cfg.donor_min_nonzero_share,
+                           scale_donors=cfg.scale_donors and not cfg.holdout)
         return quantile(z, 1 - cfg.alpha) if len(z) else 0.0
 
     def _detected(self, w: _Window, effect: float, q: float = 0.0) -> bool:

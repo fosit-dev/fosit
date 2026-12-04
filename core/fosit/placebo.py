@@ -43,7 +43,7 @@ def scaled_window_error(y1: np.ndarray, Y0: np.ndarray, n_pre: int, fixed_effect
 
 def placebo_errors(panel: Panel, kpi: str, size: int, pool, pre_cols: np.ndarray, post_cols: np.ndarray, *,
                    holdout: bool = False, n: int = N_PLACEBOS, seed: int = 0, fixed_effects: bool = True,
-                   min_nonzero_share: float = DONOR_MIN_NONZERO_SHARE) -> np.ndarray:
+                   min_nonzero_share: float = DONOR_MIN_NONZERO_SHARE, scale_donors: bool = False) -> np.ndarray:
     """Scaled window errors of `n` placebo cells of `size` markets drawn from `pool` (seeded, so reproducible)."""
     usable, _ = screen_donors(panel, kpi, sorted(pool), pre_cols, min_nonzero_share)
     if len(usable) < MIN_POOL:
@@ -57,7 +57,7 @@ def placebo_errors(panel: Panel, kpi: str, size: int, pool, pre_cols: np.ndarray
         if holdout:
             s = holdout_series(panel, kpi, pick, rest, pre_cols, post_cols, min_nonzero_share)[0]
         else:
-            s = cell_series(panel, kpi, pick, rest, pre_cols, post_cols, min_nonzero_share)
+            s = cell_series(panel, kpi, pick, rest, pre_cols, post_cols, min_nonzero_share, scale_donors)
         z = scaled_window_error(s.y1, s.Y0, s.n_pre, fixed_effects)
         if z is not None and math.isfinite(z):
             out.append(z)
