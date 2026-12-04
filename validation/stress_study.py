@@ -145,7 +145,7 @@ def one_seed(args) -> list[dict]:
             rows.append({"seed": seed, "arm": arm, "lift_name": "no design"})
             continue
         d, mde = plans[arm]
-        c = commitment_for(d, seed, placebos, mde or 0.3)
+        c = commitment_for(d, seed, placebos, mde)      # mde is None for a plan that cannot be sized
         in_test = data.date.between(TEST_START, TEST_END)
         m0, m1 = data.geo_id.isin(d["cells"][0]) & in_test, data.geo_id.isin(d["cells"][1]) & in_test
         gap = None

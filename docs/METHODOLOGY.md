@@ -190,7 +190,7 @@ iid detects more lifts, but it overstates its certainty: about 1 in 8 null tests
 
 > **In plain English:** Before trusting a range, we test the method on fake cells: groups of markets that got no ads, over the very same dates. If the method finds "effects" in those fake cells more often than it should, we widen the real range until it doesn't. Ranges only ever get wider, never narrower.
 
-**Why.** Conformal inference (§5.1) is exact when the gap between a cell and its twin behaves the same in every stretch of time. Real twins drift: a cell and its donors respond a little differently to slow-moving shocks, and when the donor pool is small the twin can't fully cancel that. A slowly wandering gap is largest at the ends of the series, and the test window *is* the end of the series. So the post-period looks more extreme than a typical stretch for reasons that have nothing to do with the ads. We found this when planning on synthetic data exactly as the app does (market search, then the design with the best sensitivity): nominal 90% ranges held zero with no effect only **84%** of the time on state-level panels and **86%** on metro-level ones, with false "positive" verdicts at about **7–8%** instead of 5%. More history, a different ridge penalty and per-market linear trends did not fix it (per-market trends over-corrected, tripling the range).
+**Why.** Conformal inference (§5.1) is exact when the gap between a cell and its twin behaves the same in every stretch of time. Real twins drift: a cell and its donors respond a little differently to slow-moving shocks, and when the donor pool is small the twin can't fully cancel that. A slowly wandering gap is largest at the ends of the series, and the test window *is* the end of the series. So the post-period looks more extreme than a typical stretch for reasons that have nothing to do with the ads. We found this when planning on synthetic data exactly as the app does (market search, then the design with the best sensitivity): nominal 90% ranges held zero with no effect only **83% to 84%** of the time on state-level panels and **87% to 88%** on metro-level ones, with false "positive" verdicts at **5.5% to 10.5%** against a nominal 5% (the "before" figures in the table below). More history, a different ridge penalty and per-market linear trends did not fix it (per-market trends over-corrected, tripling the range).
 
 **Procedure** (`core/fosit/placebo.py`). For each cell and KPI:
 
@@ -203,14 +203,23 @@ The power simulation (§10) applies the same rule: a placebo window counts as "d
 
 **What it costs and buys** (`validation/calibration_study.py`, plans made exactly as in the app; with no effect and with lift = the planned MDE):
 
-| Data · design | Covers zero, no effect: before → after (90% nominal) | "Positive", no effect: before → after (5% nominal) | Planned MDE detected, after (80% planned) | Median planned MDE, before → after |
-|---|---|---|---|---|
-| 51 states · two cells (200 panels, 386 cells) | 83.7% → **93.5%** | 7.3% → **2.3%** | 85.5% | 21.2% → 20.0% |
-| 51 states · national holdout (200 panels) | 83.0% → **93.0%** | 7.5% → **1.5%** | 86.5% | 19.4% → 19.4% |
-| 250 metros · two cells (60 panels, 120 cells) | 85.8% → **92.5%** | 8.3% → **5.8%** | 91.7% | 25.6% → 25.6% |
-| 250 metros · national holdout (60 panels) | 85.0% → **88.3%** | 6.7% → **5.0%** | 90.0% | 20.6% → 30.0% |
+| Data · design | Plans with an MDE | Covers zero, no effect: before → after (90% nominal) | "Positive", no effect: before → after (5% nominal) | Planned MDE detected, after (80% planned) | Median planned MDE, before → after |
+|---|---|---|---|---|---|
+| 51 states · two cells (200 panels, 400 cells) | 162 | 83.2% → **94.2%** | 10.5% → **3.8%** | 80.2% | 15.6% → 15.9% |
+| the same, twin fit judged on daily sales (193 panels, 386 cells) | 153 | 83.7% → **93.5%** | 7.3% → **2.3%** | 81.7% | 16.9% → 17.5% |
+| 51 states · national holdout (200 panels) | 137 | 83.0% → **93.0%** | 7.5% → **1.5%** | 81.8% | 13.8% → 13.8% |
+| 250 metros · two cells (200 panels, 400 cells) | 147 | 86.8% → **92.0%** | 8.0% → **5.2%** | 89.8% | 17.5% → 17.5% |
+| 250 metros · national holdout (200 panels) | 106 | 88.0% → **94.0%** | 5.5% → **3.0%** | 91.5% | 16.2% → 18.1% |
 
-The planned sensitivity barely moves on state data: the placebo range binds mostly in the null cases it was built for. The head-to-head (§7.2) was already conservative (its joint region covered the true difference 97% of the time on the state panels), so it is not recalibrated. Planning takes about twice as long (the placebo cells are extra fits).
+The planned sensitivity moves little (the metro holdout most, from 16.2% to 18.1%): the placebo range binds mostly in the null cases it was built for. The head-to-head (§7.2) was already conservative (its joint region covered the true difference 97% to 99% of the time on the state panels), so it is not recalibrated. Planning takes about twice as long (the placebo cells are extra fits).
+
+**How to read the table.** All plans stand on 18 weeks of history. On so short a file the planner cannot size every design (§10.1): "plans with an MDE" counts the panels where it could, in the run with calibration. A plan with no MDE is read with no effect only, so it is in the first two result columns and not in the last two.
+
+**This table was restated on 2026-12-04**, for three reasons:
+
+1. *Plans with no MDE.* Until then the study counted such a plan as a 30% MDE and read it with a 30% lift. That put easy detections into "planned MDE detected" and 30% entries into the median. The last two columns printed before were 85.5% and 21.2% → 20.0% (states, two cells), 86.5% and 19.4% (states, holdout), 91.7% and 25.6% (metros, two cells), 90.0% and 20.6% → 30.0% (metros, holdout).
+2. *The first row was older than the weekly fit gate* (§9.3, 2026-11-09). At this size (about 6,500 orders a day in two cells) the planner now judges the twin on weekly totals. Every panel then gets a design (193 of 200 before), and plain ranges are worse before calibration: 10.5% false positives against 7.3%. With calibration they hold (3.8%). The second row is the same study with the fit judged on daily sales; its first two result columns are exactly the ones printed before (83.7% → 93.5%, 7.3% → 2.3%).
+3. *The metro rows had 60 panels* and now have 200. They printed 85.8% → 92.5% and 8.3% → 5.8% (two cells), 85.0% → 88.3% and 6.7% → 5.0% (holdout).
 
 Plans locked before this check existed (no `method.placebo_calibration`) are read exactly as locked, with plain conformal ranges, and the report says so.
 
@@ -220,7 +229,7 @@ Plans locked before this check existed (no `method.placebo_calibration`) are rea
 
 The calibration evidence above comes from `synthetic.make_panel`, a factor model whose test period is drawn the same way as its history. An independent review (docs/REVIEW.md) changed the panels and found estimates running high when a holiday-style surge fell in the test window. `validation/stress_study.py` repeats that with a paired design: a test is planned on the history only, so one plan serves the unchanged panel and every panel that differs only in the test window, and the difference is taken panel by panel.
 
-Setup: 250 metro areas, two cells, planned as the app plans (18 weeks of history, a 4-week test, a 1-week cooldown, 40 placebo cells), 200 panels. The surge starts on day 10 of the test, is full 10 days later, and has an amplitude of about N(0.4, 0.12) per market. The decline is its mirror image. The steps are lasting level changes of exp(N(0, 0.2)) in a tenth of the markets at a random date, which change the history too, so that arm is planned again. Mean ± standard error; in brackets, the difference from the unchanged panel on the same seed. In 53 of the 200 panels the planner could not size the top design (it cannot see a lift under 50%); those panels have no "planned MDE" entry, and the median planned MDE of the other 147 is 17.5%. (`calibration_study.py` puts 30% in place of a missing MDE, which is why it reports a higher median on the same panels; that study's figures are to be restated.)
+Setup: 250 metro areas, two cells, planned as the app plans (18 weeks of history, a 4-week test, a 1-week cooldown, 40 placebo cells), 200 panels. The surge starts on day 10 of the test, is full 10 days later, and has an amplitude of about N(0.4, 0.12) per market. The decline is its mirror image. The steps are lasting level changes of exp(N(0, 0.2)) in a tenth of the markets at a random date, which change the history too, so that arm is planned again. Mean ± standard error; in brackets, the difference from the unchanged panel on the same seed. In 53 of the 200 panels the planner could not size the top design (it cannot see a lift under 50%); those panels have no "planned MDE" entry, and the median planned MDE of the other 147 is 17.5%. (Until 2026-12-04 `calibration_study.py` put 30% in place of a missing MDE, which is why it reported a higher median on the same panels; its figures are restated in §5.6.)
 
 | Test period | No effect: estimate, as a share of the cell's sales | True lift 10%: error of the estimate | True lift 25% | True lift = planned MDE |
 |---|---|---|---|---|
@@ -393,10 +402,12 @@ Randomizing within strata gives balance by construction and means **no one hand-
 
   | Design (400 orders/day) | Covers zero, no effect | "Positive", no effect | Planned MDE detected | Median planned MDE (4 weeks) |
   |---|---|---|---|---|
-  | Vendor split, 2 vendors | 89.0% | 6.2% | 88.5% | 28.1% |
-  | National holdout | 94.0% | 2.0% | 85.5% | 23.8% |
+  | Vendor split, 2 vendors | 89.0% | 6.2% | 87.0% | 26.2% |
+  | National holdout | 94.0% | 2.0% | 84.7% | 22.5% |
 
-  At 1,500 orders a day (vendor split, 100 panels): 87.0% coverage, 3.5% false positives, MDE detected 79%. Placebo calibration (§5.6) is what keeps a looser gate safe: a weaker twin gets wider ranges, not false wins; the cost shows up as a larger MDE, which the planner reports.
+  The last two columns count the plans that have an MDE: 177 and 183 of the 200 (§10.1 explains the others; they are read with no effect only). Until 2026-12-04 the study counted a plan with no MDE as a 30% MDE, and these columns read 88.5% and 28.1%, 85.5% and 23.8%.
+
+  At 1,500 orders a day (vendor split, 100 panels): 87.0% coverage, 3.5% false positives, MDE detected 77% (92 plans with an MDE). Placebo calibration (§5.6) is what keeps a looser gate safe: a weaker twin gets wider ranges, not false wins; the cost shows up as a larger MDE, which the planner reports.
 - **The Read check's limit.** For the shortlisted designs we also compute the **in-sample** fit over the whole pre-period, which is exactly what the Read module's pre-period fit check recomputes (§11). The plan locks a limit of 1.5 × the worse of the two fits, capped at 15%. Using the holdout fit alone set limits that a perfectly good design could miss at read time, because the two measure different things (on state-level holdouts the in-sample fit over 18–26 weeks ran higher than the 4-week forecast fit); with the in-sample fit included, the check fires when the data or the markets' behaviour really changed.
 
 ### 9.4 Ranking
@@ -439,7 +450,7 @@ With at most 7 windows, power estimates are coarse (one window is about 14 point
 | 32 weeks | 18 weeks | 0 | 10.6% |
 | 52 weeks | 18 weeks | 0 | 10.6% |
 
-On 18 weeks of history the first design had no MDE in 38 of 200 state panels with two cells, 63 of 200 with a national holdout, and 53 of 200 metro panels with two cells (§5.7). Read as the app reads them, those same plans called a true 20% lift "positive" in 38 of 38 tests (two cells) and 59 of 63 (holdout), and a 30% lift in 38 of 38 and 61 of 63. So "no MDE" on a short file says that the simulation could not size the test, not that the test is weak. The curve now carries `history_short` (no MDE, and less history before each window than the plan's pre-period), and the planner, the designs page and the skill say "not sized: the sales file is too short for this check" and ask for 26 weeks of sales or more. With the plan's full pre-period before each window the old sentence stays. The table also shows that a short file gives a larger planned MDE where it gives one (18.8% against 10.6% on the same panels). Which of the two is nearer the truth is a separate question: real tests detect the short-file MDE about as often as planned or more often, and the long-file MDE less often than planned (the next paragraph). `validation/sizing_study.py` gives the table (no options) and the reads (`--read`, with `--design cells` or `holdout`, 200 panels).
+On 18 weeks of history the first design had no MDE in 38 of 200 state panels with two cells and 63 of 200 with a national holdout, and in 53 of 200 metro panels with two cells and 94 of 200 with a national holdout (§5.6). Read as the app reads them, those same plans called a true 20% lift "positive" in 38 of 38 tests (two cells) and 59 of 63 (holdout), and a 30% lift in 38 of 38 and 61 of 63. So "no MDE" on a short file says that the simulation could not size the test, not that the test is weak. The curve now carries `history_short` (no MDE, and less history before each window than the plan's pre-period), and the planner, the designs page and the skill say "not sized: the sales file is too short for this check" and ask for 26 weeks of sales or more. With the plan's full pre-period before each window the old sentence stays. The table also shows that a short file gives a larger planned MDE where it gives one (18.8% against 10.6% on the same panels). Which of the two is nearer the truth is a separate question: real tests detect the short-file MDE about as often as planned or more often, and the long-file MDE less often than planned (the next paragraph). `validation/sizing_study.py` gives the table (no options) and the reads (`--read`, with `--design cells` or `holdout`, 200 panels).
 
 **With a long history the planned MDE is too good.** The design is picked and sized on the same weeks: the planner sizes its five best splits and puts the one with the smallest MDE first, and the smallest of five noisy numbers runs low. `validation/selection_study.py` measures what a plan then delivers. It plans as the app does on 32 weeks of history, so that every past window has the read's own 18-week pre-period (250 metro areas, two cells, 200 panels, 10 windows), and reads fresh data in which cell 1 has a lift equal to the planned MDE of the design in use: once with the design ranked first, and once with one of the other four sized designs, drawn at random. Mean ± standard error:
 
@@ -453,7 +464,7 @@ On 18 weeks of history the first design had no MDE in 38 of 200 state panels wit
 What this shows:
 
 - **The promise of 80% is not met on a long history.** Both designs together detect their own planned MDE in 71.8% ± 2.6 of tests. The cause is not the ranking: on the same panel the first design is 3.5 ± 3.7 points below the other one, which is within chance. It is the sizing itself: the MDE is the first lift at which 8 of 10 overlapping windows detect, and those windows are the weeks the design was fitted and gated on.
-- **On a short history the error runs the other way.** With 18 weeks the simulated test is weaker than the real one (the table above), and real tests detect the planned MDE 77% to 96% of the time, 80% or more in eight of nine configurations (§5.6, §5.7, §9.3, §13). The two effects are separate; a short file hides the first one.
+- **On a short history the error runs the other way.** With 18 weeks the simulated test is weaker than the real one (the table above), and real tests detect the planned MDE 77% to 92% of the time, 80% or more in seven of the eight configurations measured (§5.6, §9.3, §13). The two effects are separate; a short file hides the first one.
 - **Sizing for 90% of the windows gives 80% in real tests** (79.8% ± 2.3 for both designs together), at the price of a planned MDE about 2 points larger (8.1% to 10.0% for the first design). The crossover planner already works this way (`replay_margin`, §14.4). **For geo designs this is an open decision, and nothing is changed**: the margin is measured here on metro areas with two cells only, and on a short file it would make a cautious plan more cautious.
 - **The design ranked first reads a little high.** Its estimate is 6% to 8% of the lift above the truth (about half a percent of sales), and its "positive" rate with no effect is 5.8% to 6.0%, against 2.8% to 3.0% for the other designs. Both runs use the same 200 panels, so this is one observation, not two, and each rate is within about one standard error of the nominal 5%. It fits a search that prefers splits whose cell has lately run ahead of its twin. It is stated here and not corrected.
 
@@ -619,13 +630,13 @@ As in §10, with one change: the lift is injected into the **campaign markets** 
 
 ### 13.6 Evidence
 
-`tests/test_holdout.py` checks the gates, the translation and the shipped example (`examples/national_holdout`) on every change. `validation/calibration_study.py --design holdout` runs the larger study: 200 synthetic state-level panels (51 states, about 6,500 orders a day nationally, with per-state trends; 18 weeks of history, a 4-week test and 1-week cooldown; holdout chosen by the planner), each read once with no effect and once with lift = the planned MDE. With placebo calibration (§5.6, on by default):
+`tests/test_holdout.py` checks the gates, the translation and the shipped example (`examples/national_holdout`) on every change. `validation/calibration_study.py --design holdout` runs the larger study: 200 synthetic state-level panels (51 states, about 6,500 orders a day nationally, with per-state trends; 18 weeks of history, a 4-week test and 1-week cooldown; holdout chosen by the planner), each read once with no effect and once with lift = the planned MDE. On this 18-week history the planner could not size the first design in 63 of the 200 panels (a limit of its simulation, not of the test, §10.1); those are read with no effect only, and the three "lift = MDE" columns and the median count the other 137. With placebo calibration (§5.6, on by default):
 
 | Holdout share | Covers zero, no effect (90% nominal) | "Positive", no effect (5% nominal) | Covers truth, lift = MDE | "Positive", lift = MDE (80% planned) | Mean bias | Median MDE (4 weeks) |
 |---|---|---|---|---|---|---|
-| **10%–20% (default)** | **93.0%** | **1.5%** | **97.0%** | **86.5%** | **+0.1%** | **19.4%** |
+| **10%–20% (default)** | **93.0%** | **1.5%** | **95.6%** | **81.8%** | **+0.0%** | **13.8%** |
 
-Before placebo calibration, the same study gave 83% / 7.5% / 95% / 87.5% / −0.6% / 19.4%, and holdout sizes of 5%–15% and 10%–25% gave 80% and 85% coverage of zero (median MDE 20.0% and 19.4%). Larger holdouts calibrate better at about the same sensitivity, which is why the default is 10%–20%.
+Before placebo calibration, the same study gave 83.0% / 7.5% / 94.1% / 83.1% / −0.8% / 13.8%. An earlier run with holdout sizes of 5%–15% and 10%–25% gave 80% and 85% coverage of zero before calibration; larger holdouts calibrate better, which is why the default is 10%–20%. Until 2026-12-04 the study counted a plan with no MDE as a 30% MDE: the table then read 97.0% / 86.5% / +0.1% / 19.4% in its last four columns.
 
 ### 13.7 Several vendors split the country
 
@@ -639,7 +650,7 @@ Before placebo calibration, the same study gave 83% / 7.5% / 95% / 87.5% / −0.
 
 **Head-to-head.** Both twins share the holdout as their treated series, so their errors are correlated. The joint conformal region of §7.2 handles this: both cells are permuted with the same time shift. A holdout read maps $\tau$ to incremental sales linearly (§13.4, with a negative slope), so the joint region projects onto every comparison exactly as for geo cells.
 
-**Evidence** (`validation/calibration_study.py --design split`, 200 synthetic state panels, two vendors, placebo calibration on): with no effect, 90% ranges held zero 90.7% of the time and 3.6% were called "positive"; with lift = the planned MDE in vendor 1, ranges held the truth 98.4% of the time and 86% were called positive (80% planned); bias +1.9%; median planned MDE 18.8% for 4 weeks. The head-to-head range held the true difference 99.5% of the time with no effect, and called a difference in 50% of tests where one vendor had its planned MDE and the other none (0.5% with no effect), about the same as the two-cell design (48%).
+**Evidence** (`validation/calibration_study.py --design split`, 200 synthetic state panels, two vendors, placebo calibration on; 193 panels got a design, and 160 of those an MDE): with no effect, 90% ranges held zero 90.7% of the time and 3.6% were called "positive"; with lift = the planned MDE in vendor 1, ranges held the truth 98.1% of the time and 83.1% were called positive (80% planned); bias +2.4%; median planned MDE 15.6% for 4 weeks. The head-to-head range held the true difference 99.5% of the time with no effect, and called a difference in 39% of tests where one vendor had its planned MDE and the other none (0.5% with no effect), about the same as the two-cell design (43%). Until 2026-12-04 the study counted a plan with no MDE as a 30% MDE, and the figures after the first semicolon read 98.4%, 86%, +1.9%, 18.8%, 50% and 48%.
 
 ---
 

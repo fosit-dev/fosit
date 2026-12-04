@@ -16,7 +16,7 @@ The GeoLift comparison covers the geo-cells estimator only. The other designs ar
 
 | File | What it checks |
 |---|---|
-| `calibration_study.py` | Coverage, false positives and power of geo cells, the national holdout and the vendor split, with or without placebo calibration and the weekly fit gate (METHODOLOGY §5.6, §9.3, §13) |
+| `calibration_study.py` | Coverage, false positives and power of geo cells, the national holdout and the vendor split, with or without placebo calibration and the weekly fit gate (METHODOLOGY §5.6, §9.3, §13). A plan the planner cannot size is counted and read with no effect only; `--out` saves one row per read |
 | `selection_study.py` | Is the planned sensitivity too good, because the design is picked and sized on the same weeks (§10.1)? Reads fresh data at the planned MDE with the design ranked first and with another sized design; `--power-target 0.9` shows what a planning margin buys |
 | `sizing_study.py` | When the planner cannot size a design (§10.1): how often that happens by length of sales history, and what a real read does with those plans (`--read`) |
 | `crossover_study.py` | Halves taking turns (§14.5): honesty with no effect, power and coverage at the planned lift, and what a wrong answer to "how long do the ads keep working?" does (`--half-life` above the planning half-life) |

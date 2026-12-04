@@ -10,7 +10,9 @@ the first cell's markets on ads-on days ("holdout": one campaign everywhere exce
 "split": two vendors share every market that isn't held out, METHODOLOGY.md §13.7). `--placebos 0` reads
 without placebo calibration, for comparison. Reports how often the 90% range covers the truth,
 false positives, detections, bias, and (two cells) how often the head-to-head range covers the
-true difference. Everything is seeded; the same command gives the same table.
+true difference. A plan the planner cannot size (no tested lift reaches the power target) is read
+with no effect only and counted: it has no planned MDE, so it is not in the "lift = MDE" rows.
+Everything is seeded; the same command gives the same table. `--out` saves one row per read.
 """
 
 import argparse
@@ -46,7 +48,7 @@ def panel_for(unit: str, seed: int, orders_per_day: float | None = None) -> pd.D
 TEST_END = (pd.Timestamp(TEST_START) + pd.Timedelta(days=TEST_DAYS - 1)).strftime("%Y-%m-%d")
 
 
-def commitment_for(d: dict, seed: int, placebos: int, mde: float, holdout: bool = False) -> dict:
+def commitment_for(d: dict, seed: int, placebos: int, mde: float | None, holdout: bool = False) -> dict:
     """The part of a locked plan that the read needs, for one planned design (also used by stress_study.py)."""
     start = (pd.Timestamp(TEST_START) - pd.Timedelta(days=PRE)).strftime("%Y-%m-%d")
     test_end = TEST_END
@@ -80,14 +82,14 @@ def one_seed(args) -> list[dict]:
     if not found["designs"]:
         return [{"cell": "none", "fit_period": found["fit_period"]}]
     d = found["designs"][0]
-    mde = d["power"]["cells"][0]["curves"][0]["mde"] or 0.3
+    mde = d["power"]["cells"][0]["curves"][0]["mde"]        # None: no tested lift reaches the power target
     commitment = commitment_for(d, seed, placebos, mde, holdout)
     test_end = TEST_END
     out = []
-    for multiple in (0.0, 1.0):
+    for multiple in (0.0, 1.0) if mde else (0.0,):          # no planned MDE, no "lift = MDE" read
         full = df.copy()
         mask = full.geo_id.isin(d["cells"][0]) & full.date.between(TEST_START, test_end)
-        extra = np.random.default_rng(seed).poisson(multiple * mde * full.loc[mask, "orders"].to_numpy())
+        extra = np.random.default_rng(seed).poisson(multiple * (mde or 0.0) * full.loc[mask, "orders"].to_numpy())
         full.loc[mask, "orders"] += extra
         panel, _ = load_kpi_history(full.to_csv(index=False))
         r = run_read(panel, commitment, None, "2027-01-01")
@@ -95,11 +97,12 @@ def one_seed(args) -> list[dict]:
             m = cell["kpis"]["orders"]
             lo, hi = m["intervals"]["0.9"]["incremental"]
             truth = int(extra.sum()) if i == 0 else 0
-            out.append({"multiple": multiple, "cell": i, "mde": mde, "truth": truth, "estimate": m["incremental"],
+            out.append({"seed": seed, "multiple": multiple, "cell": i, "mde": mde, "truth": truth, "estimate": m["incremental"],
                         "covered": lo <= truth <= hi, "verdict": cell["verdict"]})
         for h in r["head_to_head"]:
             iv = h["metrics"]["delta_incremental"]["intervals"]["0.9"]
-            out.append({"multiple": multiple, "cell": "h2h", "covered": iv is not None and iv[0] <= int(extra.sum()) <= iv[1],
+            out.append({"seed": seed, "multiple": multiple, "cell": "h2h", "mde": mde,
+                        "defined": iv is not None, "covered": iv is not None and iv[0] <= int(extra.sum()) <= iv[1],
                         "distinguishable": bool(h["metrics"]["delta_incremental"]["distinguishable"])})
     return out
 
@@ -113,11 +116,14 @@ def main() -> None:
     p.add_argument("--workers", type=int, default=4)
     p.add_argument("--orders-per-day", type=float, help="national orders a day for state panels (default about 6,500)")
     p.add_argument("--fit-period", choices=["auto", "day", "week"], default="auto", help="how the planner judges twin fit (§9.3)")
+    p.add_argument("--out", help="save one row per read to this CSV file")
     a = p.parse_args()
     with ProcessPoolExecutor(a.workers) as pool:
         rows = [r for rs in pool.map(one_seed, [(s, a.design, a.unit, a.placebos, a.orders_per_day, a.fit_period)
                                                for s in range(a.seeds)]) for r in rs]
     r = pd.DataFrame(rows)
+    if a.out:
+        r.to_csv(a.out, index=False)
     none = int((r.cell == "none").sum())
     r = r[r.cell != "none"]
     if r.empty:
@@ -125,20 +131,24 @@ def main() -> None:
         return
     cells = r[r.cell != "h2h"]
     null, lift = cells[cells.multiple == 0], cells[(cells.multiple > 0) & (cells.cell == 0)]
+    planned = null[null.cell == 0]
     print(f"{a.design} on {a.unit}, {a.seeds} seeds, placebos={a.placebos}, orders/day={a.orders_per_day or 'default'}, "
           f"fit judged: {a.fit_period}; no design passed for {none} seeds")
+    print(f"  the planner could not size the first design in {int(planned.mde.isna().sum())} of {len(planned)} panels "
+          f"(read with no effect only)")
     print(f"  90% range covers zero (no effect):   {null.covered.mean():.1%}  ({len(null)} cells)")
     print(f"  'positive' with no effect:           {(null.verdict == 'positive').mean():.1%}")
     print(f"  90% range covers truth (lift = MDE): {lift.covered.mean():.1%}  ({len(lift)} cells)")
     print(f"  'positive' with lift = MDE:          {(lift.verdict == 'positive').mean():.1%}  (plan targets 80%)")
     print(f"  mean bias, incremental orders:       {((lift.estimate - lift.truth) / lift.truth).mean():+.1%}")
-    print(f"  median planned MDE:                  {lift.mde.median():.1%}")
+    print(f"  median planned MDE (sized plans):    {lift.mde.median():.1%}")
     h = r[r.cell == "h2h"]
     if len(h):
         print(f"  head-to-head range covers the true difference: {h[h.multiple == 0].covered.mean():.1%} (no effect), "
               f"{h[h.multiple > 0].covered.mean():.1%} (lift in cell 1)")
         print(f"  head-to-head calls a difference: {h[h.multiple == 0].distinguishable.mean():.1%} (no effect), "
               f"{h[h.multiple > 0].distinguishable.mean():.1%} (cell 1 at its MDE, cell 2 none)")
+        print(f"  head-to-head range not defined (counted as not covering): {(~h.defined.astype(bool)).mean():.1%}")
 
 
 if __name__ == "__main__":
