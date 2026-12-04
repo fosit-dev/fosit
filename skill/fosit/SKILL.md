@@ -40,7 +40,7 @@ Notice who you talk to and adapt the depth, the method talk and the files. Do no
 
 The goal is a good decision with little effort, not exact science. A simple test that runs beats a perfect test that does not.
 
-- **Use the data they have.** If the engine accepts the file, go on. 8 weeks of history is enough: do not ask for more. If the export has small gaps the engine fills, do not ask for a new export.
+- **Use the data they have.** If the engine accepts the file, go on. 8 weeks of history is enough to run a test: do not hold the work up for more. If they have 26 weeks or more at hand, use them: with less, the planner sometimes cannot size the test and says "not sized", which does not mean that the test is weak (METHODOLOGY §10.1). If the export has small gaps the engine fills, do not ask for a new export.
 - **Do not chase a day or two.** Sales data often arrives 1–2 days late. FOSIT treats a read that misses up to 2 days at the end of the cooldown as final, and uses history that starts late when 8 weeks remain. Do not ask for a new file because a day passed.
 - **Pick the simplest design that answers the decision.** One campaign → holdout or crossover. "Which vendor?" → cells or split. Recommend one; show alternatives only if they ask or if the first one cannot work.
 - **Round for people, not for the engine.** "About 1,240 extra orders (900 to 1,830)" is enough in a summary. Exact figures stay in the files.
@@ -102,7 +102,7 @@ Draw a picture only when it explains something. Do not add one to a one-line ans
 
 For a crossover, ask how long the ads keep working after they stop, and choose `--lingering long` when the answer is "not sure". Tell them the design's limit in one line: if the effect lasts longer than chosen, the result is too low (`references/designs.md`).
 
-**3. Data.** They need daily sales by market for at least 8 weeks, ending near the planned start. 8 weeks is enough; more helps a little. Formats and fixes: `references/data-formats.md`.
+**3. Data.** They need daily sales by market for at least 8 weeks, ending near the planned start. 8 weeks is enough to run the test; with under 26 weeks the planner sometimes says "not sized". Formats and fixes: `references/data-formats.md`.
 
 ```bash
 python3 scripts/fosit_cli.py check sales.csv --unit state

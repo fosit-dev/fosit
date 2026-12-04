@@ -41,8 +41,8 @@ Two balanced halves of the country take turns having the ads, every 2 weeks (or 
 ## Sizing
 - **Test length:** compare 3/4/6/8 weeks (`--weeks`). Longer usually detects smaller lifts, but each extra week needs history to simulate, so on short histories longer tests can look *less* sensitive. Trust the table.
 - **Cooldown:** 7 days by default (measured, no ads) to catch delayed purchases; 0 or 14 possible.
-- **History:** 8 weeks is enough; FOSIT uses up to 26 (`--pre-weeks`). Do not ask for more history when they have 8 weeks or more.
-- **Detectable iCPA** is the decision-maker's number: budget ÷ (detectable lift × baseline sales). If the vendor's realistic iCPA is better (lower) than this, the test should see the effect; if worse, expect "inconclusive". Levers, in order: more budget, a longer test, bigger cells or holdout, metro areas instead of states. More history helps only when they have less than 12 weeks.
+- **History:** 8 weeks is enough to run a test; FOSIT uses up to 26 (`--pre-weeks`). Do not hold the work up for more history when they have 8 weeks or more. But say what more would buy: with under 26 weeks the design table can show "not sized (sales history too short)": about one plan in four in FOSIT's own tests at 18 weeks, none at 26 weeks or more (METHODOLOGY §10.1). "Not sized" does not mean a weak test: real reads of such plans still found a 20% lift 94 to 100 times in 100.
+- **Detectable iCPA** is the decision-maker's number: budget ÷ (detectable lift × baseline sales). If the vendor's realistic iCPA is better (lower) than this, the test should see the effect; if worse, expect "inconclusive". Levers, in order: more budget, a longer test, bigger cells or holdout, metro areas instead of states. More history does not make the test itself stronger; under 26 weeks it helps the planner size it.
 - **Budget split** between vendors can be uneven; iCPA and iROAS always use actual spend.
 
 ## Small advertisers

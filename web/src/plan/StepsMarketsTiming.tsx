@@ -204,7 +204,10 @@ export function StepTiming({ s, set }: Props) {
         {isHoldout(s) && s.adsBeforeTest === "always_on" && <p className="small muted" style={{ margin: "0 0 6px" }}>This history should be a time the campaign ran everywhere the same way.</p>}
         {level !== "brief" && <input id="pre" type="range" min={4} max={maxPre} step={1} value={Math.min(s.preWeeks, maxPre)} onChange={(e) => set({ preWeeks: Number(e.target.value) })} />}
         <div className={`callout ${gauge}`} style={{ marginTop: 6 }}>
-          {gauge === "ok" && "✓ Enough history. You do not need more."}
+          {gauge === "ok" && (historyWeeks >= 26
+            ? "✓ Enough history. You do not need more."
+            // METHODOLOGY §10.1: under 26 weeks the planner sometimes cannot size the test ("not sized"); the test itself is fine
+            : "✓ Enough history to run the test. With under 26 weeks, FOSIT sometimes cannot work out how small an effect the test will see. More history fixes that.")}
           {gauge === "err" && "Under 8 weeks: FOSIT needs at least 8 weeks to build reliable twins. Add older sales if you have them."}
           <span className="small"> Your file has {historyWeeks} weeks. The plan will use the {Math.round(pre / 7)} weeks right before the test starts, so your Read data must include them.</span>
         </div>
