@@ -72,6 +72,12 @@ export function reportPdf({ plan, result: r, checks, mismatch, recomputed, shock
       if (r.summary.head_to_head.caveat) w.para(latin(r.summary.head_to_head.caveat), { size: 9.5 });
     }
     for (const n of r.summary.notes.filter((x) => !x.startsWith("This is an early read"))) w.para(latin(n), { size: 9.5, color: [138, 83, 0] });
+    if (r.summary.carryover) {      // METHODOLOGY §14.5: how low a crossover's number reads; nothing is corrected
+      const t = r.summary.carryover;
+      w.para(latin(`${t.title}. ${t.intro}`), { size: 9.5 });
+      for (const x of t.rows) w.row(latin(`Fades by half in ${x.fade}`), latin(`too low by ${x.low}`));
+      w.para(latin(t.outro), { size: 9.5 });
+    }
   }
 
   w.heading(r.summary ? "In numbers" : "Bottom line");

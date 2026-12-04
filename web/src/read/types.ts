@@ -95,4 +95,8 @@ export type ReadResult = {
 
 // core/fosit/explain.py::summary: the answer first, in Simplified Technical English
 export type Answer = { id: string; label: string; verdict: Verdict; headline: string; detail: string; action: string };
-export type Summary = { cells: Answer[]; head_to_head: { headline: string; detail: string; winner: string | null; caveat?: string } | null; notes: string[] };
+export type Summary = {
+  cells: Answer[]; head_to_head: { headline: string; detail: string; winner: string | null; caveat?: string } | null; notes: string[];
+  /** Crossover only (METHODOLOGY §14.5): how low the number reads for four fade times. Bias factors; nothing is corrected. */
+  carryover?: { title: string; intro: string; head: string[]; rows: { fade: string; low: string }[]; outro: string } | null;
+};

@@ -454,6 +454,12 @@ function answerCard() {
   const body = [];
   if (D.plan_ok === false) body.push(el("div", { class: "banner bad", role: "alert" }, el("b", {}, "This is not the pre-registered analysis. "), "The plan does not match the fingerprint from before the test. Do not use these numbers to decide."));
   (s.notes || []).forEach((n) => body.push(el("div", { class: "banner warn" }, n)));
+  if (s.carryover) body.push(el("details", { class: "g f" }, el("summary", {}, s.carryover.title),       // METHODOLOGY §14.5
+    el("p", { class: "tiny" }, s.carryover.intro),
+    el("div", { class: "table-wrap" }, el("table", {},
+      el("thead", {}, el("tr", {}, s.carryover.head.map((h) => el("th", {}, h)))),
+      el("tbody", {}, s.carryover.rows.map((x) => el("tr", {}, el("td", {}, x.fade), el("td", {}, x.low)))))),
+    el("p", { class: "tiny" }, s.carryover.outro)));
   s.cells.forEach((c) => {
     const v = VERDICT[c.verdict] || VERDICT.inconclusive;
     body.push(el("div", { class: "answer" },

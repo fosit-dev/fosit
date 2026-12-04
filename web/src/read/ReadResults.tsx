@@ -62,6 +62,19 @@ function AnswerCard({ s, r }: { s: Summary; r: ReadResult }) {
     <section className="card" aria-labelledby="the-answer">
       <h2 id="the-answer">The answer</h2>
       {s.notes.map((n) => <div key={n} className="callout warn">{n}</div>)}
+      {s.carryover && (
+        <details className="callout small">
+          <summary><strong>{s.carryover.title}</strong></summary>
+          <p>{s.carryover.intro}</p>
+          <div className="table-wrap">
+            <table>
+              <thead><tr>{s.carryover.head.map((h) => <th key={h}>{h}</th>)}</tr></thead>
+              <tbody>{s.carryover.rows.map((x) => <tr key={x.fade}><td>{x.fade}</td><td>{x.low}</td></tr>)}</tbody>
+            </table>
+          </div>
+          <p>{s.carryover.outro}</p>
+        </details>
+      )}
       {s.cells.map((a, i) => (
         <div key={a.id} className="answer-row">
           <span aria-hidden style={{ width: 12, height: 12, borderRadius: "50%", marginTop: 7, background: DOT[i % DOT.length] }} />

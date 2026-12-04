@@ -131,23 +131,42 @@ class CarryoverLimits(unittest.TestCase):
     @staticmethod
     def shortfall(L, W, B, h, e=0.10):
         """Mean (estimate / all extra orders - 1) with no noise, over every balanced schedule."""
-        k = 0.5 ** (1 / h)
-        out = []
-        for a in crossover.schedules(B, seed=0):
-            on = np.repeat(a, L)
-            sa, sb = crossover.adstock(on, h), crossover.adstock(1 - on, h)
-            ya, yb = 100 * (1 + e * sa), 100 * (1 + e * sb)
-            tau = crossover.estimate_tau(crossover.log_ratio(crossover.block_means(ya, yb, 0, L, B, W)), a)
-            est = (1 - math.exp(-tau)) * np.where(on == 1, ya, yb).sum()
-            truth = e * 100 * (sa.sum() + sb.sum() + (sa[-1] + sb[-1]) * k / (1 - k))   # including the fade after the test
-            out.append(est / truth - 1)
-        return float(np.mean(out))
+        return float(np.mean([crossover.carryover_shortfall(L, W, a, h, e) for a in crossover.schedules(B, seed=0)]))
 
     def test_design_bias_matches_the_methodology_table(self):
         documented = {(14, 3, 8, 3): -0.186, (14, 3, 8, 7): -0.484, (14, 3, 8, 14): -0.718,
                       (28, 5, 6, 3): -0.066, (28, 5, 6, 7): -0.270, (28, 5, 6, 14): -0.527}
         for (L, W, B, h), value in documented.items():
             self.assertAlmostEqual(self.shortfall(L, W, B, h), value, delta=0.005, msg=f"{B} blocks of {L} days, half-life {h}")
+
+    def test_every_result_shows_how_low_it_reads(self):
+        """§14.5: a crossover result carries the shortfall of its own schedule for four fade times, and the answer shows
+        them as a table. The estimate itself is not corrected."""
+        from fosit import api, explain
+        folder = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "examples", "crossover_small")
+        with open(os.path.join(folder, "plan.fosit-plan.json")) as f:
+            plan = json.load(f)
+        with open(os.path.join(folder, "kpi_history.csv")) as f:
+            assert api.load_history(f.read(), plan["commitment"]["geo"]["unit"])["ok"]
+        api.clear_spend()
+        r = api.run_read(plan["commitment"], plan["hash"]["value"], "2026-11-09")
+        rows = {x["half_life"]: x["shortfall"] for x in r["carryover"]["rows"]}
+        self.assertEqual(sorted(rows), [1, 3, 7, 14])
+        design = plan["commitment"]["design"]
+        L, W, B = design["block_days"], design["washout_days"], len(design["schedule"])
+        for h, low in rows.items():                     # one schedule can be several points from the average over all of them
+            self.assertAlmostEqual(low, self.shortfall(L, W, B, h), delta=0.10)
+        self.assertLess(rows[14], rows[7])
+        self.assertLess(rows[7], rows[3])
+        table = r["summary"]["carryover"]
+        self.assertEqual(len(table["rows"]), 4)
+        self.assertEqual(sum("this plan assumes it" in x["fade"] for x in table["rows"]), 1)
+        self.assertIn("does not correct", table["outro"])
+        for text in (table["intro"], table["outro"]):
+            for sentence in text.split(". "):
+                self.assertLessEqual(len(sentence.split()), 25, sentence)
+        self.assertIn("If the ads' effect lasts longer", api.results_html(plan, r))
+        self.assertIsNone(explain.carryover_table({"cells": []}))        # other designs: no table
 
     def test_no_effect_stays_honest_and_the_range_agrees_with_the_test(self):
         """The test of 'no effect at all' is exact; the reported range is the set the test doesn't reject (§14.3)."""

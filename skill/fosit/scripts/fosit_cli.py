@@ -659,6 +659,10 @@ def cmd_read(a) -> None:
     for note in r["summary"].get("notes", []):
         if not note.startswith("This is an early read"):      # the early-read line is already at the top
             lines += [f"_{note}_", ""]
+    t = r["summary"].get("carryover")
+    if t:           # METHODOLOGY §14.5: how low a crossover's number reads for four fade times; nothing is corrected
+        lines += [f"**{t['title']}.** {t['intro']}", "", f"| {t['head'][0]} | {t['head'][1]} |", "|---|---|",
+                  *[f"| {x['fade']} | {x['low']} |" for x in t["rows"]], "", t["outro"], ""]
     for hh in r["head_to_head"]:
         if hh["kpi"] != r["primary_kpi"]:
             continue

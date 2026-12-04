@@ -51,6 +51,30 @@ def adstock(on_daily: np.ndarray, half_life: float) -> np.ndarray:
 
 # ---------------------------------------------------------------------------- the design's arithmetic
 
+FADE_TIMES = (1, 3, 7, 14)      # half-lives, in days, in the sensitivity rows of a result (§14.5)
+
+
+def carryover_shortfall(block_days: int, washout: int, a_on: np.ndarray, half_life: float, lift: float = 0.10) -> float:
+    """§14.5: with no noise at all, how far the estimate is from all extra orders when the ads' effect builds up and
+    fades with this half-life: estimate / truth - 1 for one schedule, on constant sales with a known lift. The truth
+    includes the fade after the test."""
+    k = 0.5 ** (1 / half_life)
+    on = np.repeat(a_on, block_days)
+    sa, sb = adstock(on, half_life), adstock(1 - on, half_life)
+    ya, yb = 100 * (1 + lift * sa), 100 * (1 + lift * sb)
+    tau = estimate_tau(log_ratio(block_means(ya, yb, 0, block_days, len(a_on), washout)), a_on)
+    est = (1 - math.exp(-tau)) * np.where(on == 1, ya, yb).sum()
+    truth = lift * 100 * (sa.sum() + sb.sum() + (sa[-1] + sb[-1]) * k / (1 - k))
+    return float(est / truth - 1)
+
+
+def carryover_rows(design: dict) -> list[dict]:
+    """The shortfall of this plan's own schedule for each of FADE_TIMES. Bias factors only: nothing is corrected."""
+    a_on = np.array([1.0 if x == "A" else 0.0 for x in design["schedule"]])
+    L, W = int(design["block_days"]), int(design["washout_days"])
+    return [{"half_life": h, "shortfall": carryover_shortfall(L, W, a_on, h)} for h in FADE_TIMES]
+
+
 def schedules(n_blocks: int, n_on: int | None = None, seed: int = 0) -> np.ndarray:
     """Every schedule with half A on in `n_on` of `n_blocks` blocks (default half), as 0/1 rows (1 = A has the ads)."""
     n_on = n_blocks // 2 if n_on is None else n_on
@@ -521,7 +545,8 @@ def run_read_crossover(panel: Panel, c: dict, spend, today: str, plan_hash: str 
               "alpha": alpha, "decision_level": decision_level, "levels": list(levels),
               "permutations": {"kind": "randomization", "n": pest.schedules_tested},
               "primary_kpi": primary, "primary_metric": dec["primary_metric"], "cells": cells_out, "head_to_head": [],
-              "checks": checks}
+              "checks": checks,
+              "carryover": {"planning_half_life": design.get("planning_half_life"), "rows": carryover_rows(design)}}
     result["csv"] = results_csv(result, plan_hash)
     return _clean(result)
 

@@ -47,6 +47,7 @@ The effect is measured in the held-out markets (no ads) against a twin of them b
 Every crossover result carries a note with the fade assumption the plan locked (3 days for 2-week blocks, 7 for 4-week). Read it to the person, in their words:
 - The number of extra orders is likely too low: about 20% low on average, even if the assumption is right.
 - "At least X extra orders" (the low end of the range) is the safest sentence to quote.
+- The report has a table, "If the ads' effect lasts longer": how far below the truth the number reads when the effect fades by half in 1, 3, 7 or 14 days. Use it to answer "how wrong can this be?". Do not multiply the result by a row: FOSIT does not correct the number, and nobody knows which row is true.
 - If the ads keep working longer than assumed, the true effect is larger, and "no detectable lift" or "does not pay off" can be wrong. Before anyone stops a campaign on a crossover result, ask how long its effect lasts (METHODOLOGY §14.5).
 
 ## CFO summary template

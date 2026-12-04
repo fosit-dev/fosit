@@ -86,6 +86,23 @@ def fade_note(c: dict) -> str | None:
             "If the effect lasts longer, the true number is higher still, and the range can miss it.")
 
 
+def carryover_table(r: dict) -> dict | None:
+    """§14.5: how low a crossover's number reads for four fade times, as a small table in plain words. The factors are
+    the design's arithmetic with no noise (`crossover.carryover_rows`). FOSIT shows them and corrects nothing."""
+    rows = (r.get("carryover") or {}).get("rows")
+    if not rows:
+        return None
+    assumed = r["carryover"].get("planning_half_life")
+    days = lambda h: f"{h:g} day" + ("" if h == 1 else "s")
+    return {"title": "If the ads' effect lasts longer",
+            "intro": ("FOSIT cannot measure how long the ads' effect lasts. "
+                      "This table shows how far below the truth the extra sales read, with no noise, for four fade times."),
+            "head": ["The effect fades by half in", "The number shown is too low by"],
+            "rows": [{"fade": days(x["half_life"]) + (" (this plan assumes it)" if assumed and x["half_life"] == assumed else ""),
+                      "low": f"about {max(0.0, -x['shortfall']):.0%}"} for x in rows],
+            "outro": "FOSIT does not correct the number. The low end of the range stays safe: the truth is seldom below it."}
+
+
 # ---------------------------------------------------------------- the answer
 
 TARGET_KINDS = ("target_icpa", "breakeven_iroas")
@@ -318,7 +335,8 @@ def many_cells_note(r: dict) -> str | None:
 
 def summary(r: dict, c: dict) -> dict:
     """The answer first: one headline, one detail and one action per cell, plus the vendor comparison."""
-    out = {"cells": [_cell_answer(cell, r, c) for cell in r["cells"]], "head_to_head": None, "notes": []}
+    out = {"cells": [_cell_answer(cell, r, c) for cell in r["cells"]], "head_to_head": None, "notes": [],
+           "carryover": carryover_table(r)}
     pairs = [h for h in r.get("head_to_head", []) if h["kpi"] == r["primary_kpi"]]
     if len(pairs) == 1:
         out["head_to_head"] = _h2h_answer(pairs[0], r, c)
