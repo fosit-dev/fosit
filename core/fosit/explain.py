@@ -96,7 +96,8 @@ def carryover_table(r: dict) -> dict | None:
     days = lambda h: f"{h:g} day" + ("" if h == 1 else "s")
     return {"title": "If the ads' effect lasts longer",
             "intro": ("FOSIT cannot measure how long the ads' effect lasts. "
-                      "This table shows how far below the truth the extra sales read, with no noise, for four fade times."),
+                      "This table shows how far below the truth the extra sales read, with no noise, for four fade times. "
+                      "It uses this plan's own schedule, so it can differ a little from the average in the note above."),
             "head": ["The effect fades by half in", "The number shown is too low by"],
             "rows": [{"fade": days(x["half_life"]) + (" (this plan assumes it)" if assumed and x["half_life"] == assumed else ""),
                       "low": f"about {max(0.0, -x['shortfall']):.0%}"} for x in rows],
