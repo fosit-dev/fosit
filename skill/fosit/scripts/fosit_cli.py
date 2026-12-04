@@ -294,11 +294,16 @@ def cmd_plan(a) -> None:
         sys.exit(f"The sales file has no {a.kpi} column.")
     cfg = _design_cfg(a, s)
     call = {k: v for k, v in cfg.items() if not k.startswith("_")}
+    # METHODOLOGY §4.6: ask for the twin of new plans, if this engine has it. An older engine names none; then the plan
+    # is searched, sized and read on control markets as they are.
+    if call.get("design") == "geo_cells" and getattr(api, "DONOR_SCALE", None):
+        call["donor_scale"] = api.DONOR_SCALE
     print(f"Searching designs ({cfg['_kind']}, {cfg['n_cells']} cell(s), {len(s and loaded['geos'])} markets); this can take a few minutes...", file=sys.stderr)
     found = api.find_designs(call)
     # METHODOLOGY §10.2: is the test in a different season from the last 4 weeks of sales, which the money figures use?
     check = getattr(api, "season_check", None)
-    season = {str(days): check(a.test_start, days, call.get("kpi", "orders"), call.get("design", "geo_cells"))
+    twin = (found["donor_scale"],) if "donor_scale" in found else ()        # §4.6: the twin the plan will lock
+    season = {str(days): check(a.test_start, days, call.get("kpi", "orders"), call.get("design", "geo_cells"), *twin)
               for days in cfg["durations"]} if check else {}
     out = Path(a.out)
     names = {g["geo_id"]: g["name"] for g in loaded["geos"]}
@@ -431,7 +436,9 @@ def build_commitment(work: dict, d: dict, a) -> tuple[dict, dict]:
                    {"estimator": "ridge_ascm", "fixed_effects": True, "lambda_selection": "cv_1se", "inference": "conformal",
                     "permutations": {"kind": "moving_block"}, "placebo_calibration": {"n": 40}, "test_statistic": "abs_sum",
                     "alpha": 0.1, "report_levels": [0.9, 0.95], "head_to_head": "joint_conformal_projection",
-                    "donor_min_nonzero_share": 0.5, "seed": work["config"]["seed"]}),
+                    "donor_min_nonzero_share": 0.5, "seed": work["config"]["seed"],
+                    # METHODOLOGY §4.6: lock the twin that the search scored and sized, so the read builds the same one
+                    **({"donor_scale": "cell_level"} if work["result"].get("donor_scale") == "cell_level" and not holdout else {})}),
         "thresholds": {"pre_fit_nrmse_max": fit_by, "leakage_warn_share": 0.05, "spend_share_tolerance_pp": 5,
                        "min_budget_delivery": 0.9, "power_target": 0.8,
                        **({"pre_fit_period": "week"} if work["result"].get("fit_period") == "week" else {})},
@@ -708,6 +715,9 @@ def cmd_read(a) -> None:
     else:
         how = ("Ridge-augmented synthetic control with conformal inference"
                + (" and placebo calibration" if c["method"].get("placebo_calibration") else "") + ". ")
+        if r.get("design", "geo_cells") == "geo_cells":         # METHODOLOGY §4.6: which twin the plan locked
+            how += ("Control markets: " + ("each scaled to the cell's average sales before the test"
+                                           if c["method"].get("donor_scale") == "cell_level" else "used at their own sales level") + ". ")
     lines += ["## How this was computed", "",
               how + f"Every setting was fixed in the plan (fingerprint `{h}`), engine fingerprint `{c['tool']['core_sha256'][:16]}…`. "
               f"Method: {FOSIT_REPO}/blob/main/docs/METHODOLOGY.md. Window {r['window']['start']} to {r['window']['end']} ({r['window']['days']} days)."]

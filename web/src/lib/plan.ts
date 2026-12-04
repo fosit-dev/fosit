@@ -42,6 +42,7 @@ export type DesignResult = {
 export type FindResult = {
   designs: DesignResult[];
   fit_period?: "day" | "week";      // how the search judged twin fit (§9.3)
+  donor_scale?: "cell_level" | null; // the twin the search scored and sized (§4.6); the lock copies it into the plan
   funnel: Record<string, number>;
   /** Geo cells: markets that are too large for any test group, so they never get the test ads (METHODOLOGY §9.2). */
   too_large?: { limit: number; share: number; markets: { geo_id: string; name?: string; share: number }[]; note: string | null } | null;
@@ -78,6 +79,7 @@ export type Commitment = {
     report_levels: number[];
     head_to_head: "joint_conformal_projection" | "none";
     donor_min_nonzero_share: number;
+    donor_scale?: "cell_level";            // METHODOLOGY.md §4.6, geo cells; absent = control markets as they are
     seed: number;
   };
   thresholds: {
@@ -115,6 +117,14 @@ export type Design =
   | { type: "crossover"; block_days: number; washout_days: number; schedule: string; planning_half_life: number };
 
 export const isHoldout = (c: Pick<Commitment, "design">) => c.design?.type === "national_holdout";
+
+/** Geo cells: how the plan uses its control markets when it builds a twin (METHODOLOGY §4.6). The words finish
+ *  "... control markets, " in the plan PDF, the report and the Read page. */
+export function controlScaleText(c: Pick<Commitment, "method">): string {
+  return c.method.donor_scale === "cell_level"
+    ? "each scaled to the cell's average sales before the test"
+    : "used at their own sales level";
+}
 
 /** A crossover plan's assumed half-life of the ads' effect, in days (METHODOLOGY §14.3); null for other designs.
  * Same rule as core/fosit/explain.py::fade_days. Plans locked before the field existed get the app's value for their blocks. */
@@ -179,6 +189,7 @@ export type PlanInputs = {
   preDays: number;
   design: DesignResult;
   fitPeriod?: "day" | "week";       // from the search; locked so Read judges fit the same way
+  donorScale?: "cell_level" | null; // from the search; locked so Read builds the twin the plan was sized with (§4.6)
   designType?: Design;              // default geo_cells
   designRank: number;
   candidatesSearched: number;
@@ -262,6 +273,7 @@ export function buildCommitment(p: PlanInputs): Commitment {
           report_levels: [0.9, 0.95],
           head_to_head: "joint_conformal_projection",
           donor_min_nonzero_share: 0.5,
+          ...(p.donorScale === "cell_level" && (p.designType?.type ?? "geo_cells") === "geo_cells" ? { donor_scale: "cell_level" as const } : {}),
           seed: p.seed,
         },
     thresholds: {

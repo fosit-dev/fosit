@@ -106,6 +106,10 @@ class Power(unittest.TestCase):
         self.assertIn("30% higher", note)
         self.assertIn("about 23% lower than shown", note)                   # 1 - 1/1.3: the cost per extra order the test can see
         self.assertIn("can also move the result up", note)
+        scaled = explain.season_note(s, "orders", "geo_cells", "cell_level")      # §4.6: the scaled twin follows the season
+        self.assertNotIn("move the result", scaled)
+        self.assertEqual(scaled, explain.season_note(s, "orders", "national_holdout"))
+        self.assertNotIn("move the result", explain.season_note(blind, "orders", "geo_cells", "cell_level"))
         self.assertNotIn("move the result", explain.season_note(s, "orders", "national_holdout"))
         self.assertIn("lowest return that the test can see is about 30% higher", explain.season_note(s, "revenue"))
         for text in (note, explain.season_note(blind), explain.season_note({"index": 0.8, "notable": True}, "revenue")):

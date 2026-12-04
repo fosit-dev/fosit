@@ -83,16 +83,17 @@ def perturb(df: pd.DataFrame, arm: str, seed: int) -> pd.DataFrame:
     return out
 
 
-def plan(df: pd.DataFrame, seed: int, placebos: int, donor_scale: str | None = None) -> tuple[dict, float | None] | None:
-    """Plan on the history only, as the app does. Returns the top design and its planned minimum detectable lift."""
+def plan(df: pd.DataFrame, seed: int, placebos: int, donor_scale: str | None = None) -> tuple[dict, float | None, str | None] | None:
+    """Plan on the history only, as the app does. Returns the top design, its planned minimum detectable lift, and the
+    twin the planner used (§4.6), which the plan locks."""
     api.load_history(df[df.date < TEST_START].to_csv(index=False), "cbsa")
     found = api.find_designs({"design": "geo_cells", "n_cells": 2, "pre_days": PRE, "durations": [TEST_DAYS], "seed": seed,
                               "budgets": [100000] * 2, "power_designs": 3, "placebos": placebos, "fit_period": "auto",
-                              "donor_scale": donor_scale})
+                              "donor_scale": donor_scale or api.DONOR_SCALE})
     if not found["designs"]:
         return None
     d = found["designs"][0]
-    return d, d["power"]["cells"][0]["curves"][0]["mde"]
+    return d, d["power"]["cells"][0]["curves"][0]["mde"], found["donor_scale"]
 
 
 def level_gap(panel, c: dict) -> float:
@@ -146,11 +147,9 @@ def one_seed(args) -> list[dict]:
         if plans[arm] is None:
             rows.append({"seed": seed, "arm": arm, "lift_name": "no design"})
             continue
-        d, mde = plans[arm]
-        c = commitment_for(d, seed, placebos, mde)      # mde is None for a plan that cannot be sized
+        d, mde, scale = plans[arm]
+        c = commitment_for(d, seed, placebos, mde, donor_scale=scale)      # mde is None for a plan that cannot be sized
         in_test = data.date.between(TEST_START, TEST_END)
-        if donor_scale:
-            c["method"]["donor_scale"] = donor_scale
         m0, m1 = data.geo_id.isin(d["cells"][0]) & in_test, data.geo_id.isin(d["cells"][1]) & in_test
         gap = None
         for name, lift in {**FIXED_LIFTS, **({"MDE": mde} if mde else {})}.items():
@@ -250,7 +249,9 @@ def main() -> None:
     p.add_argument("--coverage", action="store_true", help="calibrate the ranges with 40 placebo cells; adds coverage and verdict rates")
     p.add_argument("--grid-scan", action="store_true", help="also count comparisons whose 90%% region reached the first grid's edge")
     p.add_argument("--out", help="write one row per panel, arm and lift to this CSV file")
-    p.add_argument("--donor-scale", choices=["cell_level"], help="plan and read with each donor at the cell's level (METHODOLOGY §4.6)")
+    p.add_argument("--donor-scale", choices=["cell_level", "none"],
+                   help="geo cells: the twin to plan and read with (§4.6). Default: the planner's own, as the app locks it "
+                   "(cell_level: each donor at the cell's level). none: raw donors, as FOSIT did before")
     a = p.parse_args()
     arms = ARMS if a.scenario == "all" else ("base", a.scenario)
     t0 = time.time()
@@ -259,7 +260,7 @@ def main() -> None:
     r = pd.DataFrame(rows)
     print(f"stress study: 250 metro areas, two cells, {a.seeds} panels, arms {', '.join(arms)}; "
           f"{'calibrated ranges (40 placebo cells)' if a.coverage else 'point estimates (no placebo cells at the read)'}"
-          f"{'; donors at the cell level' if a.donor_scale else ''}")
+          f"{'; raw donors (the twin before §4.6)' if a.donor_scale == 'none' else '; donors at the cell level (§4.6)'}")
     summarise(r, arms, a.coverage)
     print(f"\n  python {sys.version.split()[0]}, numpy {np.__version__}, pandas {pd.__version__}; "
           f"{time.time() - t0:.0f} s in all, {r.groupby('seed').seconds.max().median():.1f} s per panel")

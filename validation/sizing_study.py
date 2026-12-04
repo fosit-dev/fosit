@@ -45,18 +45,18 @@ def history_for(unit: str, seed: int, days: int) -> pd.DataFrame:
     return synthetic.make_panel(n_days=days, start=start, seed=200 + seed, geo_ids=ids, sizes=sizes)[0]
 
 
-def config(design: str, seed: int, pre_days: int) -> dict:
+def config(design: str, seed: int, pre_days: int, donor_scale: str | None = None) -> dict:
     holdout = design == "holdout"
     n_cells = 1 if holdout else 2
     return {"design": "national_holdout" if holdout else "geo_cells", "n_cells": n_cells, "pre_days": pre_days,
             "durations": [TEST_DAYS], "seed": seed, "budgets": [100000] * n_cells, "power_designs": 3, "placebos": 40,
-            "fit_period": "auto"}
+            "fit_period": "auto", "donor_scale": donor_scale or api.DONOR_SCALE}
 
 
 def by_history(args) -> dict:
-    seed, days, unit, design = args
+    seed, days, unit, design, donor_scale = args
     api.load_history(history_for(unit, seed, days).to_csv(index=False), unit)
-    found = api.find_designs(config(design, seed, min(PRE, days)))
+    found = api.find_designs(config(design, seed, min(PRE, days), donor_scale))
     if not found["designs"]:
         return {"history": days, "design": False}
     c = found["designs"][0]["power"]["cells"][0]["curves"][0]
@@ -65,16 +65,16 @@ def by_history(args) -> dict:
 
 
 def read_unsized(args) -> list[dict]:
-    seed, unit, design = args
+    seed, unit, design, donor_scale = args
     df = panel_for(unit, seed)
     api.load_history(df[df.date < TEST_START].to_csv(index=False), unit)
-    found = api.find_designs(config(design, seed, PRE))
+    found = api.find_designs(config(design, seed, PRE, donor_scale))
     if not found["designs"]:
         return [{"seed": seed, "status": "no design"}]
     d = found["designs"][0]
     if d["power"]["cells"][0]["curves"][0]["mde"] is not None:
         return [{"seed": seed, "status": "sized"}]
-    c = commitment_for(d, seed, 40, None, design == "holdout")
+    c = commitment_for(d, seed, 40, None, design == "holdout", found["donor_scale"])
     out = []
     mask = df.geo_id.isin(d["cells"][0]) & df.date.between(TEST_START, TEST_END)
     for lift in LIFTS:
@@ -93,18 +93,21 @@ def main() -> None:
     p.add_argument("--unit", choices=["state", "cbsa"], default="state")
     p.add_argument("--seeds", type=int, default=100)
     p.add_argument("--workers", type=int, default=4)
+    p.add_argument("--donor-scale", choices=["cell_level", "none"],
+                   help="geo cells: the twin to plan and read with (§4.6). Default: the planner's own, as the app locks it "
+                   "(cell_level: each donor at the cell's level). none: raw donors, as FOSIT did before")
     a = p.parse_args()
     t0 = time.time()
     with ProcessPoolExecutor(a.workers) as pool:
         if a.read:
-            r = pd.DataFrame([x for xs in pool.map(read_unsized, [(s, a.unit, a.design) for s in range(a.seeds)]) for x in xs])
+            r = pd.DataFrame([x for xs in pool.map(read_unsized, [(s, a.unit, a.design, a.donor_scale) for s in range(a.seeds)]) for x in xs])
             plans = r.drop_duplicates("seed")
             print(f"sizing study, reads: {a.design} on {a.unit}, {a.seeds} panels, {PRE // 7} weeks of history; "
                   f"the first design has no MDE in {int((plans.status == 'no MDE').sum())} of {int((plans.status != 'no design').sum())} plans")
-            for lift, g in r[r.status == "no MDE"].groupby("lift"):
+            for lift, g in (r[r.status == "no MDE"].groupby("lift") if "lift" in r else ()):     # no column when every plan is sized
                 print(f"  those plans, read with a true {lift:.0%} lift in cell 1: 'positive' in {int((g.verdict == 'positive').sum())} of {len(g)}")
         else:
-            r = pd.DataFrame(list(pool.map(by_history, [(s, h, a.unit, a.design) for h in HISTORIES for s in range(a.seeds)])))
+            r = pd.DataFrame(list(pool.map(by_history, [(s, h, a.unit, a.design, a.donor_scale) for h in HISTORIES for s in range(a.seeds)])))
             print(f"sizing study: {a.design} on {a.unit}, {a.seeds} panels per length of history, a {TEST_DAYS // 7}-week test")
             for days, g in r.groupby("history"):
                 g = g[g.design]

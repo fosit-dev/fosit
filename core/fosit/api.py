@@ -14,6 +14,7 @@ from importlib import resources
 import numpy as np
 
 from . import __version__, ascm, conformal, crossover, explain, holdout, orders, placebo, power, selection, synthetic
+from .estimate import at_cell_level
 from .panel import Panel, load_kpi_history
 
 _state: dict = {}
@@ -92,10 +93,11 @@ def aggregate_orders(csv_text: str, geo_unit: str, mapping_text: str | None = No
 
 
 def design_chart(cells: list, control: list, kpi: str = "orders", pre_days: int = 84, holdout_days: int = 28,
-                 design: str = "geo_cells") -> dict:
+                 design: str = "geo_cells", donor_scale: str | None = None) -> dict:
     """Each cell's average daily KPI vs its twin over the planning window (§9.3 holdout fit), for charts.
 
-    For a national holdout (§13) the one series is the holdout's sales index (1 = its average) vs its twin."""
+    For a national holdout (§13) the one series is the holdout's sales index (1 = its average) vs its twin.
+    donor_scale: for geo cells, find_designs()["donor_scale"], so the chart shows the twin that the search scored (§4.6)."""
     panel = _panel()
     n = min(pre_days, panel.n_days)
     cols = np.arange(panel.n_days - n, panel.n_days)
@@ -120,7 +122,8 @@ def design_chart(cells: list, control: list, kpi: str = "orders", pre_days: int 
     out = []
     for cell in cells:
         y1 = mat[panel.rows(cell)].mean(axis=0)
-        fit = ascm.fit(y1, mat[panel.rows(donors)], n_fit)
+        Y0 = mat[panel.rows(donors)]
+        fit = ascm.fit(y1, at_cell_level(y1, Y0, n_fit) if donor_scale == "cell_level" else Y0, n_fit)
         out.append({"observed": y1.round(3).tolist(), "twin": fit.counterfactual.round(3).tolist()})
     return _clean({"dates": [d.strftime("%Y-%m-%d") for d in panel.dates[cols]], "fit_end": int(n_fit), "cells": out})
 
@@ -134,6 +137,12 @@ def _panel() -> Panel:
 # §9.3: below this many orders a day in the smallest group a design can have, counting noise alone makes a daily
 # fit error above 5% (1/sqrt(400)), half the gate, so fit is judged on weekly totals instead.
 SMALL_GROUP_ORDERS = 400
+
+# §4.6: the twin a new geo-cells plan is searched, sized and read with: each donor at the cell's level. A caller asks
+# find_designs for it (the app, the skill and the validation studies do) and locks the planner's answer. A caller that
+# does not ask gets raw donors: a client from before §4.6 cannot lock method.donor_scale, and its plan must still be
+# sized on the twin it will be read with. Plans without the field are read on raw donors, as they were planned.
+DONOR_SCALE = "cell_level"
 
 
 def choose_fit_period(panel: Panel, requested: str, share_min: float, shortest_test: int) -> str:
@@ -183,8 +192,13 @@ def find_designs(config: dict, progress=None) -> dict:
     share and every other market goes to one of the n_cells cells, §13),
     fit_period ("day" | "week" | "auto", default auto: judge twin fit on weekly totals when the
     smallest group would sell under SMALL_GROUP_ORDERS orders a day, §9.3),
-    donor_scale ("cell_level": geo cells are sized with each donor at the cell's level, §4.6; the plan
-    must then lock method.donor_scale = "cell_level" so the read does the same).
+    donor_scale (geo cells only, §4.6. "cell_level", the value of DONOR_SCALE: the search scores, and the power
+    simulation sizes, each twin with its donors at the cell's level; new plans ask for this. Absent or "none": the twin
+    of FOSIT before that, on raw donors, so a caller that does not know the option keeps one twin from plan to read).
+
+    The result's "donor_scale" says which twin was used ("cell_level", or None). A plan made from the result must lock
+    it as method.donor_scale, so the read builds the same twin; None means the plan has no such field. A caller that
+    asked for "cell_level" and gets no such answer is talking to an older engine and must not lock the result.
     """
     if config.get("design") == "crossover":
         return find_crossover(config, progress)
@@ -196,6 +210,10 @@ def find_designs(config: dict, progress=None) -> dict:
     n_cells_cfg = int(config.get("n_cells", 1 if holdout else 2))
     share_min = float(config.get("share_min", (0.10 if n_cells_cfg == 1 else 0.15) if holdout else 0.03))
     fit_period = choose_fit_period(panel, config.get("fit_period", "auto"), share_min, min(durations))
+    asked = config.get("donor_scale") or "none"
+    if asked not in ("cell_level", "none"):
+        raise ValueError(f"donor_scale must be 'cell_level' or 'none', not {asked!r}")
+    donor_scale = "cell_level" if asked == "cell_level" and not holdout else None   # a holdout indexes its series (§13.3)
     sel_cfg = selection.SelectionConfig(
         n_cells=int(config.get("n_cells", 1 if holdout else 2)), kpi=config.get("kpi", "orders"), holdout=holdout,
         pre_days=min(int(config.get("pre_days", 84)), panel.n_days), test_days=min(durations),
@@ -207,7 +225,7 @@ def find_designs(config: dict, progress=None) -> dict:
         min_holdout_geos=int(config.get("min_holdout_geos", 10)),
         excluded=set(config.get("excluded", [])),
         not_eligible={g for g, a in attrs.items() if not a.get("treatment_eligible", True)},
-        population=pop,
+        population=pop, scale_donors=donor_scale == "cell_level",
     )
     selector = selection.MarketSelector(panel, sel_cfg)
     found = selector.run(progress)
@@ -220,7 +238,7 @@ def find_designs(config: dict, progress=None) -> dict:
         statistic=config.get("statistic", "abs_sum"), permutations=perms,
         power_target=float(config.get("power_target", 0.80)),
         placebos=int(config.get("placebos", placebo.N_PLACEBOS)), seed=int(config.get("seed", 0)),
-        scale_donors=config.get("donor_scale") == "cell_level" and not holdout,
+        scale_donors=donor_scale == "cell_level",
     )
     budgets = [float(b) for b in config.get("budgets", [])] or [0.0] * sel_cfg.n_cells
     n_power = int(config.get("power_designs", 5))
@@ -251,19 +269,23 @@ def find_designs(config: dict, progress=None) -> dict:
         too_large["note"] = explain.too_large_note(too_large, names)
     return _clean({"designs": [d.to_dict() for d in designs], "funnel": found["funnel"], "too_large": too_large,
                    "best_failing": [d.to_dict() for d in found["best_failing"]], "fit_period": fit_period,
+                   "donor_scale": donor_scale,
                    "settings": {"selection": {k: v for k, v in vars(sel_cfg).items()
                                               if k not in ("excluded", "not_eligible", "population")},
                                 "power": {**{k: v for k, v in vars(pow_cfg).items() if k != "permutations"},
                                           "permutations": vars(perms)}}})
 
 
-def season_check(test_start: str, test_days: int, kpi: str = "orders", design: str = "geo_cells") -> dict:
+def season_check(test_start: str, test_days: int, kpi: str = "orders", design: str = "geo_cells",
+                 donor_scale: str | None = None) -> dict:
     """Is the test in a different season from the last 4 weeks of history, which the money figures use (§10.2)?
-    Returns power.season's numbers and `note`: the plain sentence for the planner, or None when there is nothing to say."""
+    Returns power.season's numbers and `note`: the plain sentence for the planner, or None when there is nothing to say.
+    donor_scale: find_designs()["donor_scale"], the twin the plan will lock (§4.6); it decides what the note says about
+    a season's effect on a geo-cells result."""
     from . import explain
 
     out = power.season(_panel(), kpi, test_start, int(test_days))
-    out["note"] = explain.season_note(out, kpi, design)
+    out["note"] = explain.season_note(out, kpi, design, donor_scale)
     return _clean(out)
 
 

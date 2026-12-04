@@ -31,14 +31,14 @@ FINAL = LOOKS[-1]
 
 
 def one_seed(args) -> list[dict]:
-    seed, placebos = args
+    seed, placebos, donor_scale = args
     t0 = time.time()
     base = panel_for("cbsa", seed)
-    planned = plan(base, seed, 40)
+    planned = plan(base, seed, 40, donor_scale)
     if planned is None or not planned[1]:
         return [{"seed": seed, "lift_name": "no design" if planned is None else "not sized"}]
-    d, mde = planned
-    c = commitment_for(d, seed, placebos, mde)
+    d, mde, scale = planned
+    c = commitment_for(d, seed, placebos, mde, donor_scale=scale)     # the twin the planner used (§4.6)
     in_test = base.date.between(TEST_START, TEST_END)
     m0 = base.geo_id.isin(d["cells"][0]) & in_test
     rows = []
@@ -108,11 +108,14 @@ def main() -> None:
     p.add_argument("--seeds", type=int, default=200)
     p.add_argument("--workers", type=int, default=4)
     p.add_argument("--placebos", type=int, default=40, help="placebo cells that calibrate each read's ranges, as a locked plan has")
+    p.add_argument("--donor-scale", choices=["cell_level", "none"],
+                   help="the twin to plan and read with (§4.6). Default: the planner's own, as the app locks it "
+                        "(cell_level: each donor at the cell's level). none: raw donors, as FOSIT did before")
     p.add_argument("--out", help="write one row per panel, lift, look and cell to this CSV file")
     a = p.parse_args()
     t0 = time.time()
     with ProcessPoolExecutor(a.workers) as pool:
-        rows = [r for rs in pool.map(one_seed, [(s, a.placebos) for s in range(a.seeds)]) for r in rs]
+        rows = [r for rs in pool.map(one_seed, [(s, a.placebos, a.donor_scale) for s in range(a.seeds)]) for r in rs]
     r = pd.DataFrame(rows)
     print(f"early-read study: 250 metro areas, two cells, {a.seeds} panels, a {TEST_DAYS}-day test with a {COOLDOWN}-day cooldown; "
           f"looks at days {', '.join(map(str, LOOKS))}")

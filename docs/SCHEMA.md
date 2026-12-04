@@ -148,6 +148,7 @@ Structure:
 - `vendor_targeting_confirmed` has one `confirmed: true` entry per cell.
 - `method.lambda_value` present iff `lambda_selection = "fixed"`.
 - `method.placebo_calibration` (`{"n": 40}` in plans from the current Plan module) turns on placebo calibration ([METHODOLOGY §5.6](METHODOLOGY.md#56-placebo-calibration)). Plans without it are read with plain conformal ranges, exactly as they were locked.
+- `method.donor_scale` (`"cell_level"` in geo-cells plans from the current Plan module, never in other designs) says how the twin uses the control markets: each one is first scaled to the cell's average over the pre-period ([METHODOLOGY §4.6](METHODOLOGY.md#46-control-markets-at-the-cells-level)). The Plan module searches and sizes the design with that twin and writes the field; Read builds the same twin. Plans without it are read on the control markets as they are, exactly as they were locked.
 - `decision.target_icpa` present iff basis is `target_icpa`. Same for `breakeven_iroas`.
 - `decision.planned_mde_lift` (cell id → planned minimum detectable lift) is written by the current Plan module. For older plans, Read falls back to the planned MDE in the (unhashed) appendix.
 - `kpi.primary` must exist in the planning data.

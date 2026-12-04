@@ -8,7 +8,7 @@ FOSIT helps advertisers plan and read **geo-lift experiments** for CTV and other
 
 🔒 **Your data never leaves this browser.** All computation runs on your machine (Python via Pyodide, in a Web Worker). Nothing is uploaded, and a CI test fails if the app ever sends user data over the network.
 
-> **Status:** pre-release (0.1.0), **not yet independently reviewed** ([review status](docs/REVIEW.md)). Plan and Read are implemented for four designs (geo cells, national holdout, vendor split, halves taking turns) and tested end to end on synthetic data with a known truth ([`/examples`](examples), `tests/`, `validation/`). The geo-cells estimator is cross-checked against Meta's GeoLift in CI: the same estimates and p-values with matched settings (METHODOLOGY §12). The other designs rest on FOSIT's own simulations. Known limitations: [METHODOLOGY §15](docs/METHODOLOGY.md#15-known-limitations).
+> **Status:** pre-release (0.1.0), **not yet independently reviewed** ([review status](docs/REVIEW.md)). Plan and Read are implemented for four designs (geo cells, national holdout, vendor split, halves taking turns) and tested end to end on synthetic data with a known truth ([`/examples`](examples), `tests/`, `validation/`). The geo-cells estimator is cross-checked against Meta's GeoLift in CI: the same estimates and p-values with matched settings (METHODOLOGY §12). The other designs rest on FOSIT's own simulations, and so does the step that brings control markets to a cell's size before a geo-cells twin is built (§4.6). Known limitations: [METHODOLOGY §15](docs/METHODOLOGY.md#15-known-limitations).
 
 ## Why this exists
 

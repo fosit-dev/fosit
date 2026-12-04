@@ -48,8 +48,12 @@ def panel_for(unit: str, seed: int, orders_per_day: float | None = None) -> pd.D
 TEST_END = (pd.Timestamp(TEST_START) + pd.Timedelta(days=TEST_DAYS - 1)).strftime("%Y-%m-%d")
 
 
-def commitment_for(d: dict, seed: int, placebos: int, mde: float | None, holdout: bool = False) -> dict:
-    """The part of a locked plan that the read needs, for one planned design (also used by stress_study.py)."""
+def commitment_for(d: dict, seed: int, placebos: int, mde: float | None, holdout: bool = False,
+                   donor_scale: str | None = None) -> dict:
+    """The part of a locked plan that the read needs, for one planned design (also used by the other studies).
+
+    donor_scale: the planner's answer (find_designs()["donor_scale"]). Like the app's lock step, the plan gets the twin
+    that the search scored and the simulation sized (§4.6); None leaves the field out."""
     start = (pd.Timestamp(TEST_START) - pd.Timedelta(days=PRE)).strftime("%Y-%m-%d")
     test_end = TEST_END
     commitment = {
@@ -58,7 +62,8 @@ def commitment_for(d: dict, seed: int, placebos: int, mde: float | None, holdout
                   "cooldown_end": (pd.Timestamp(test_end) + pd.Timedelta(days=COOLDOWN)).strftime("%Y-%m-%d")},
         "method": {"alpha": 0.1, "report_levels": [0.9], "permutations": {"kind": "moving_block"}, "test_statistic": "abs_sum",
                    "fixed_effects": True, "donor_min_nonzero_share": 0.5, "seed": seed,
-                   **({"placebo_calibration": {"n": placebos}} if placebos else {})},
+                   **({"placebo_calibration": {"n": placebos}} if placebos else {}),
+                   **({"donor_scale": donor_scale} if donor_scale and not holdout else {})},
         "cells": [{"id": f"cell_{i + 1}", "label": f"Cell {i + 1}", "geo_ids": g, "budget": 100000} for i, g in enumerate(d["cells"])],
         "control": {"geo_ids": d["control"]}, "excluded": {"geo_ids": []}, "kpi": {"primary": "orders", "secondary": []},
         "thresholds": {"pre_fit_nrmse_max": {}, "leakage_warn_share": 0.05, "spend_share_tolerance_pp": 5,
@@ -79,14 +84,12 @@ def one_seed(args) -> list[dict]:
     found = api.find_designs({"design": "national_holdout" if holdout else "geo_cells", "n_cells": n_cells,
                               "pre_days": PRE, "durations": [TEST_DAYS], "seed": seed, "budgets": [100000] * n_cells,
                               "power_designs": 3, "placebos": placebos, "fit_period": fit_period,
-                              "donor_scale": donor_scale})
+                              "donor_scale": donor_scale or api.DONOR_SCALE})
     if not found["designs"]:
-        return [{"cell": "none", "fit_period": found["fit_period"]}]
+        return [{"cell": "none", "fit_period": found["fit_period"], "donor_scale": found["donor_scale"]}]
     d = found["designs"][0]
     mde = d["power"]["cells"][0]["curves"][0]["mde"]        # None: no tested lift reaches the power target
-    commitment = commitment_for(d, seed, placebos, mde, holdout)
-    if donor_scale:
-        commitment["method"]["donor_scale"] = donor_scale       # §4.6: plan and read with donors at the cell's level
+    commitment = commitment_for(d, seed, placebos, mde, holdout, found["donor_scale"])
     test_end = TEST_END
     out = []
     for multiple in (0.0, 1.0) if mde else (0.0,):          # no planned MDE, no "lift = MDE" read
@@ -101,7 +104,7 @@ def one_seed(args) -> list[dict]:
             lo, hi = m["intervals"]["0.9"]["incremental"]
             truth = int(extra.sum()) if i == 0 else 0
             out.append({"seed": seed, "multiple": multiple, "cell": i, "mde": mde, "truth": truth, "estimate": m["incremental"],
-                        "covered": lo <= truth <= hi, "verdict": cell["verdict"]})
+                        "covered": lo <= truth <= hi, "verdict": cell["verdict"], "donor_scale": found["donor_scale"]})
         for h in r["head_to_head"]:
             iv = h["metrics"]["delta_incremental"]["intervals"]["0.9"]
             out.append({"seed": seed, "multiple": multiple, "cell": "h2h", "mde": mde,
@@ -115,15 +118,18 @@ def main() -> None:
     p.add_argument("--design", choices=["cells", "holdout", "split"], default="holdout")
     p.add_argument("--unit", choices=["state", "cbsa"], default="state")
     p.add_argument("--seeds", type=int, default=200)
-    p.add_argument("--donor-scale", choices=["cell_level"], help="geo cells: plan and read with each donor at the cell's level (§4.6)")
+    p.add_argument("--donor-scale", choices=["cell_level", "none"],
+                   help="geo cells: the twin to plan and read with (§4.6). Default: the planner's own, as the app locks it "
+                   "(cell_level: each donor at the cell's level). none: raw donors, as FOSIT did before")
     p.add_argument("--placebos", type=int, default=40)
     p.add_argument("--workers", type=int, default=4)
     p.add_argument("--orders-per-day", type=float, help="national orders a day for state panels (default about 6,500)")
     p.add_argument("--fit-period", choices=["auto", "day", "week"], default="auto", help="how the planner judges twin fit (§9.3)")
     p.add_argument("--out", help="save one row per read to this CSV file")
     a = p.parse_args()
-    if a.donor_scale:
-        print("Planned and read with each donor at the cell's level (donor_scale = cell_level, METHODOLOGY §4.6):")
+    if a.design == "cells":
+        print("Geo cells searched, sized and read with " + ("raw donors (donor_scale = none, the twin before METHODOLOGY §4.6):"
+              if a.donor_scale == "none" else "each donor at the cell's level (donor_scale = cell_level, METHODOLOGY §4.6):"))
     with ProcessPoolExecutor(a.workers) as pool:
         rows = [r for rs in pool.map(one_seed, [(s, a.design, a.unit, a.placebos, a.orders_per_day, a.fit_period, a.donor_scale)
                                                for s in range(a.seeds)]) for r in rs]

@@ -725,7 +725,7 @@ function numbersCard() {
   const w = D.window || {};
   const method = D.design === "crossover"
     ? `Two halves took turns with the ads on a random schedule. FOSIT compared log sales by half and by block, after each block's washout. A randomization test against every balanced schedule (${num((D.permutations || {}).n)}) gives the ranges. The test is exact only for "no effect at all". The ranges assume that the ads' effect is gone after the washout (half-life about ${D.fade_half_life || 3} days); a longer effect moves them down.`
-    : `Ridge-augmented synthetic control with market fixed effects. Conformal inference with ${(D.method.permutations || {}).kind === "iid" ? "random permutations" : "moving-block permutations"}${(D.method.placebo_calibration || {}).n ? `, checked against ${D.method.placebo_calibration.n} placebo cells` : ""}.`;
+    : `Ridge-augmented synthetic control with market fixed effects.${D.design === "cells" ? ` Control markets: ${controlScale(D.method)}.` : ""} Conformal inference with ${(D.method.permutations || {}).kind === "iid" ? "random permutations" : "moving-block permutations"}${(D.method.placebo_calibration || {}).n ? `, checked against ${D.method.placebo_calibration.n} placebo cells` : ""}.`;
   return card("All numbers", "Every setting below was locked in the plan before the test.",
     ...sections, ...h2h,
     el("h3", {}, "Method"), el("p", { class: "small" }, method),
@@ -821,11 +821,16 @@ function marketsCard() {
     ...(D.groups || []).map((g, i) => el("details", {}, el("summary", {}, el("i", { class: "swatch", style: { background: groupColor(g, i), display: "inline-block", marginRight: "8px" } }), `${g.label} (${g.n} markets)`),
       el("div", { class: "markets" }, g.markets.map((m) => el("div", {}, m))))));
 }
+// Geo cells: how the plan uses its control markets when it builds a twin (METHODOLOGY §4.6)
+const controlScale = (m) => (m || {}).donor_scale === "cell_level"
+  ? "each scaled to the cell's average sales before the test" : "used at their own sales level";
+
 function settingsCard() {
   const m = D.method || {}, t = D.thresholds || {}, dec = D.decision || {};
   const rows = [
     ["Design", DESIGN_NAME[D.design]],
     ["Estimator", D.design === "crossover" ? "Two-way comparison of the halves (log sales by half and block)" : "Ridge-augmented synthetic control with market fixed effects"],
+    ...(D.design === "cells" ? [["Control markets", controlScale(m) + " (METHODOLOGY §4.6)"]] : []),
     ["Ranges", D.design === "crossover" ? "Exact randomization test over balanced schedules" : `Conformal inference, ${(m.permutations || {}).kind === "iid" ? "random" : "moving-block"} permutations${(m.placebo_calibration || {}).n ? `, ${m.placebo_calibration.n} placebo cells` : ""}`],
     ["Decision level", pct(1 - m.alpha, 0) + " (95% also reported)"],
     ["Worthwhile effect", { planned_mde: "the detectable lift from planning", target_icpa: "the target cost per extra order " + money(dec.target_icpa), breakeven_iroas: "the break-even return " + ratio(dec.breakeven_iroas) }[dec.meaningful_effect_basis] || "–"],

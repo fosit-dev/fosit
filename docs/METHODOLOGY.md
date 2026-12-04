@@ -89,14 +89,14 @@ where $Y_{it}(1)$ is the KPI in geo $i$ on day $t$ with the cell's ads running a
 
 > **In plain English:** For each cell we build a "twin" from a weighted mix of control markets. The twin is chosen so that, before the test, it moved exactly like the cell's markets. During the test, the twin shows what would have happened without the ads. A second step (ridge augmentation) corrects for any leftover mismatch in the twin.
 
-We implement **ridge-augmented synthetic control (ASCM)** from Ben-Michael, Feller & Rothstein (2021), with unit fixed effects. This is the method Meta's GeoLift uses by default. We wrote it from the papers and did not port any code ([§12](#12-validation-against-geolift)).
+We implement **ridge-augmented synthetic control (ASCM)** from Ben-Michael, Feller & Rothstein (2021), with unit fixed effects. This is the method Meta's GeoLift uses by default. We wrote it from the papers and did not port any code ([§12](#12-validation-against-geolift)). One step is FOSIT's own: a new geo-cells plan first brings each control market to the cell's level ([§4.6](#46-control-markets-at-the-cells-level)). GeoLift has no such step.
 
 ### 4.1 Setup (one cell, one KPI)
 
 - $T_0$ pre-period days, $T_1$ measurement-window days, $T = T_0 + T_1$.
 - Treated series: the **average** across the cell's $n_k$ geos, $Y_{1t} = \frac{1}{n_k} \sum_{i \in T_k} Y_{it}$. We average rather than sum so the treated unit can sit inside the range spanned by individual donors. Totals are recovered by multiplying by $n_k$.
 - Donors: $Y_{jt}$ for $j \in C$ (after screening, [§3](#3-data-preparation)), $J$ donors.
-- **Fixed effects (demeaning):** each series has its pre-period mean subtracted, $\tilde Y_{jt} = Y_{jt} - \bar Y_{j,\text{pre}}$. This lets a small market serve as a twin for a large one if their *shapes* match. It matches GeoLift's default `fixed_effects = TRUE`.
+- **Fixed effects (demeaning):** each series has its pre-period mean subtracted, $\tilde Y_{jt} = Y_{jt} - \bar Y_{j,\text{pre}}$. This lets a small market serve as a twin for a large one if their *shapes* match. It matches GeoLift's default `fixed_effects = TRUE`. A shape here is a movement in orders, not in percent; §4.6 is what makes a small market follow a large one in percent.
 
 Let $X_1 \in \mathbb{R}^{T_0}$ be the treated pre-period (demeaned) and $X_0 \in \mathbb{R}^{J \times T_0}$ the donors' pre-periods.
 
@@ -134,60 +134,73 @@ $$\text{fit error (nRMSE)} = \frac{\sqrt{\frac{1}{T_0}\sum_{t \le T_0} (Y_{1t} -
 
 Reported per cell and per KPI, and checked against the plan's threshold ([§11](#11-honesty-checks-read)). We also report the **holdout** version used at planning time ([§9](#9-market-selection-plan)), which is a more honest measure because it isn't fitted on the days it scores.
 
-### 4.6 Candidate: donors at the cell's level
+### 4.6 Control markets at the cell's level
 
-> **In plain English:** The twin copies the control markets' ups and downs in orders, and one fixed number corrects for the cell being larger or smaller than its twin. When sales rise everywhere during the test, a fixed number is not enough: the cell rises by a share of its own size, and the twin by the same share of a smaller size. This option first brings every control market to the cell's size, so the twin follows moves in percent. It is built and measured, and it is **off**: no plan uses it until that is decided.
+> **In plain English:** The twin copies the control markets' ups and downs in orders, and one fixed number corrects for the cell being larger or smaller than its twin. When sales rise everywhere during the test, a fixed number is not enough: the cell rises by a share of its own size, and the twin by the same share of a smaller size. So FOSIT first brings every control market to the cell's size, and the twin follows moves in percent. Every new geo-cells plan works this way, from the market search to the read. A plan locked before 2026-12-04 is read as it was locked.
 
 **What it does.** Before the demeaning of §4.1, each donor is multiplied by one constant that puts its pre-period average at the cell's:
 
 $$Y^{s}_{jt} = \frac{\bar Y_{1,\text{pre}}}{\bar Y_{j,\text{pre}}} \, Y_{jt}$$
 
-Everything after that is unchanged (§4.1 to §4.5, §5, §6). The synthetic-control weights sum to one and the ridge adjustment sums to zero, so the twin's level is now the cell's. A change that multiplies every market's sales by $1+g$ during the test then moves the twin by $g\,\bar Y_{1,\text{pre}}$, as it moves the cell. Without the scaling the twin moves by $g \sum_j \hat w_j \bar Y_{j,\text{pre}}$, and the estimate keeps $g$ times the gap between the two levels (§5.7). It is the national holdout's indexing (§13.3) in the cell's own units: orders stay orders, so the business metrics of §6 need no translation.
+A control market whose pre-period average is zero or negative is left as it is, and nothing is scaled if the cell's own average is not positive. Everything after that is unchanged (§4.1 to §4.5, §5, §6). The synthetic-control weights sum to one and the ridge adjustment sums to zero, so the twin's level is now the cell's. A change that multiplies every market's sales by $1+g$ during the test then moves the twin by $g\,\bar Y_{1,\text{pre}}$, as it moves the cell. Without the scaling the twin moves by $g \sum_j \hat w_j \bar Y_{j,\text{pre}}$, and the estimate keeps $g$ times the gap between the two levels (§5.7). It is the national holdout's indexing (§13.3) in the cell's own units: orders stay orders, so the business metrics of §6 need no translation.
 
-**How it is switched.** A plan asks for it with `method.donor_scale = "cell_level"`. The read, its placebo cells (§5.6) and the power simulation (§10, `find_designs` option `donor_scale`) then all use scaled donors, so the plan is sized as it will be read. A plan without the field is read exactly as before. The plan schema does not allow the field yet, so the app and the skill cannot lock such a plan: today only the validation studies use it (`--donor-scale cell_level`).
+**One twin from the search to the read.** A geo-cells plan uses the scaled twin in every step, so that it is chosen, sized and read the same way:
 
-**Evidence under a season** (`validation/stress_study.py --donor-scale cell_level`: the 200 metro panels of §5.7, planned and read with scaled donors). Difference from the unchanged panel on the same seed, mean ± standard error; in brackets, the same figure without scaling (§5.7):
+1. *Market search (§9.3).* The fit that a design is screened, scored and gated on is the fit of the scaled twin. The constant comes from the days the twin is fitted on, never from the days it is scored on. The in-sample fit behind the plan's limit for the Read check is the scaled twin's too, and the planner's chart draws that twin.
+2. *Power simulation (§10)* and its placebo cells: every past window scales the donors on its own pre-period.
+3. *The read* and its placebo cells (§5.6): the constant comes from the plan's pre-period. Nothing from the test window enters it.
+
+The app, the skill and the validation studies ask the planner for this twin (`donor_scale: "cell_level"`, the value of `api.DONOR_SCALE`). The planner answers with the twin it used (`find_designs` returns `donor_scale`), and the lock step in the app and in the skill copies that answer into the plan as `method.donor_scale = "cell_level"`. A caller that does not ask gets control markets as they are: a page or a script from before this change cannot lock the field, and its plan must still be sized on the twin it will be read with. The app stops with an error if it asked and the answer does not confirm the twin, and its lock step refuses a search result whose settings have changed since the search. The plan page, the plan PDF, the report and the Read page say how the control markets were used. The step is for geo cells only: a national holdout and a vendor split index their series (§13.3), and the crossover has no twin.
+
+**Plans locked before.** A plan without the field is read on the control markets as they are, exactly as it was planned, and its report says so. The shipped geo-cells examples are such plans. `find_designs` makes one when the step is not asked for, and each validation study takes `--donor-scale none`. One run was compared with the code before this change: `calibration_study.py --design cells --unit state --seeds 200 --donor-scale none` prints the same figures, digit for digit.
+
+**Evidence under a season** (`validation/stress_study.py`: the 200 metro panels of §5.7, searched, sized and read with the twin above). Difference from the unchanged panel on the same seed, mean ± standard error; in brackets, the same figure on control markets as they are (§5.7):
 
 | Test period | No effect: estimate, as a share of the cell's sales | True lift 10%: error of the estimate | True lift 25% | True lift = planned MDE |
 |---|---|---|---|---|
-| surge | **+0.19 ± 0.12** (+1.33 ± 0.16) | +3.5 ± 1.6 (+12.3 ± 2.1) | +1.4 ± 0.7 (+5.0 ± 0.8) | +2.5 ± 1.2 (+8.9 ± 1.6) |
-| decline | **−0.15 ± 0.09** (−1.32 ± 0.13) | −3.1 ± 1.3 (−12.5 ± 1.8) | −1.2 ± 0.5 (−5.0 ± 0.7) | −2.3 ± 0.9 (−8.8 ± 1.4) |
-| level steps | −0.20 ± 0.25 (−0.38 ± 0.25) | −7.0 ± 3.5 (−3.9 ± 3.5) | −2.8 ± 1.4 (−1.5 ± 1.4) | −3.0 ± 3.0 (+0.3 ± 3.3) |
+| surge | **−0.06 ± 0.11** (+1.33 ± 0.16) | −1.2 ± 1.6 (+12.3 ± 2.1) | −0.5 ± 0.6 (+5.0 ± 0.8) | −1.1 ± 1.0 (+8.9 ± 1.6) |
+| decline | **−0.01 ± 0.09** (−1.32 ± 0.13) | +0.6 ± 1.2 (−12.5 ± 1.8) | +0.2 ± 0.5 (−5.0 ± 0.7) | +0.8 ± 0.8 (−8.8 ± 1.4) |
+| level steps | −0.04 ± 0.25 (−0.38 ± 0.25) | +1.6 ± 3.7 (−3.9 ± 3.5) | +0.7 ± 1.5 (−1.5 ± 1.4) | −0.8 ± 2.7 (+0.3 ± 3.3) |
 
-On the unchanged panel the two read alike: +0.27% ± 0.17 of sales with no effect (+0.29 ± 0.18 without scaling), +4.0% ± 2.4 at a 10% lift (+3.4 ± 2.5), +1.6% ± 1.0 at 25% (+1.3 ± 1.0). With the ranges calibrated as a locked plan's are (in brackets, without scaling, where §5.7 has the figure):
+On the unchanged panel the estimate is +0.14% ± 0.18 of sales with no effect (+0.29 ± 0.18 on control markets as they are), and its error is −1.6% ± 2.6 at a 10% lift (+3.4 ± 2.5), −0.7% ± 1.0 at 25% (+1.3 ± 1.0) and +0.5% ± 1.8 at the planned MDE (+1.0 ± 2.2).
+
+With the ranges calibrated as a locked plan's are (the same panels, ± one standard error; in brackets, control markets as they are, where §5.7 has the figure):
 
 | Test period | No effect: "positive" (nominal 5%) | Lift 10%: range covers the truth / "positive" | Lift 25% | Lift = planned MDE (plan aims at 80%) |
 |---|---|---|---|---|
-| unchanged | 4.8% (5.2%) | 96.0% / 70.0% (94.0% / 70.5%) | 98.5% / 99.0% | 97.1% / 93.7% (95.9% / 89.8%) |
-| surge | 4.2% (4.5%) | 97.5% / 61.0% (97.0% / 68.5%) | 99.0% / 98.5% | 98.3% / 90.8% (98.0% / 87.8%) |
-| decline | 4.2% | 95.0% / 62.0% | 98.5% / 98.0% | 97.7% / 89.7% |
-| level steps | 4.5% | 95.5% / 65.5% | 98.5% / 99.0% | 97.5% / 90.1% |
+| unchanged | 3.8% ± 1.0 (5.2%) | 95.5% / 68.5% (94.0% / 70.5%) | 99.0% / 98.5% (98.5% / 98.5%) | 97.7% / 91.9% (95.9% / 89.8%) |
+| surge | 2.2% ± 0.7 (4.5%) | 96.5% / 56.5% (97.0% / 68.5%) | 98.0% / 97.5% (98.5% / 96.5%) | 96.5% / 86.0% (98.0% / 87.8%) |
+| decline | 6.5% ± 1.2 | 93.5% / 63.5% | 98.5% / 97.5% | 95.9% / 89.5% |
+| level steps | 3.8% ± 1.0 | 94.5% / 71.0% | 98.5% / 98.5% | 97.6% / 92.1% |
 
 What this shows:
 
-- **The season's error falls to about a seventh.** The surge adds 0.19% of the cell's sales to the estimate where it added 1.33%, and the decline takes 0.15% where it took 1.32%. Both are within about two standard errors of zero. A true 10% lift under the surge reads 3.5% of the lift too high, where it read 12% too high.
-- **The honesty checks hold.** "Positive" with no effect is 4.2% to 4.8% in the four test periods, and the ranges cover the truth 95% of the time or more.
-- **Lasting level steps in a few markets are not helped.** At a 10% lift that arm reads 7.0% ± 3.5 below the unchanged panel, two standard errors; without scaling it is −3.9 ± 3.5.
-- **A small lift under a season is called less often.** A true 10% lift under the surge is "positive" in 61.0% of tests, against 68.5% without scaling and 70.0% with no surge. Without scaling the surge pushes the estimate up, which helps a small lift over the line; that help is the error being removed.
-- **Sizing.** With scaled donors the planner could not size the first design in 26 of the 200 panels, against 53 (§10.1). The median planned MDE of the sized plans is 18.8%, against 17.5%; the two medians are over different sets of plans.
+- **The season's error is gone, as far as 200 panels can tell.** The surge moves the estimate by −0.06% ± 0.11 of the cell's sales where it added 1.33%, and the decline by −0.01% ± 0.09 where it took 1.32%. A true 10% lift under the surge reads 1.2% ± 1.6 of the lift below the unchanged panel, where it read 12% above.
+- **The honesty checks hold, with one figure to watch.** The ranges cover the truth 93.5% of the time or more, against a nominal 90%. "Positive" with no effect is 2.2% to 3.8% in three of the four test periods, and 6.5% ± 1.2 under the decline: a little over one standard error above the nominal 5%.
+- **A small lift under a season is called less often.** A true 10% lift is "positive" in 56.5% of tests under the surge and 63.5% under the decline, against 68.5% on the unchanged panel (on the same panels: 12.0 ± 2.8 and 5.0 ± 2.7 points fewer). On control markets as they are the surge cost 2.0 ± 3.2 points. The likely reading: there the surge pushed the estimate up, which helped a small lift over the line, and that help was the error. What is left is the season's own noise, which the placebo cells meet too, so the ranges widen (§5.7). A lift equal to the planned MDE is still "positive" in 86.0% of tests under the surge and 89.5% under the decline, above the planned 80%.
+- **Lasting level steps in a few markets: no measurable change.** That arm's differences are within one standard error of zero with this twin, and within one and a half on control markets as they are. Scaling answers a change in every market, not a change in some.
+- **Sizing.** The planner could not size the first design in 28 of the 200 panels, against 53 (§10.1). The median planned MDE of the sized plans is 18.1%, against 17.5%; the two medians are over different sets of plans.
 
-**Evidence with no season** (`validation/calibration_study.py --design cells --donor-scale cell_level`: the two-cell panels of §5.6, placebo calibration on; in brackets, without scaling):
+**Evidence with no season** (`validation/calibration_study.py --design cells`: the two-cell panels of §5.6 on 18 weeks of history, placebo calibration on; in brackets, the same panels on control markets as they are):
 
 | Data | Plans with an MDE | Covers zero, no effect (90% nominal) | "Positive", no effect (5% nominal) | Planned MDE detected (80% planned) | Median planned MDE |
 |---|---|---|---|---|---|
-| 51 states (200 panels) | 176 (162) | 93.2% (94.2%) | 4.5% (3.8%) | 82.4% (80.2%) | 15.6% (15.9%) |
-| 250 metros (200 panels) | 174 (147) | 93.2% (92.0%) | 4.8% (5.2%) | 93.7% (89.8%) | 18.8% (17.5%) |
+| 51 states (200 panels) | 179 (162) | 92.8% (94.2%) | 6.2% (3.8%) | 90.5% (80.2%) | 17.5% (15.9%) |
+| the same, twin fit judged on daily sales (189 panels; 193) | 171 (153) | 92.9% (93.5%) | 4.0% (2.3%) | 81.3% (81.7%) | 16.2% (17.5%) |
+| 250 metros (200 panels) | 172 (147) | 93.2% (92.0%) | 3.8% (5.2%) | 91.9% (89.8%) | 18.1% (17.5%) |
 
-When the test period is like the history, scaling changes little: coverage and false positives are within a point or so of the unscaled figures on both kinds of panel, and the planned MDE is detected at least as often as planned. More plans get an MDE on the 18-week history (§10.1). The head-to-head region still covers the true difference (99.5% and 100% with no effect).
+- **Coverage holds.** Every row is within a point and a half of the figure on control markets as they are (one standard error is about 1.3 points), and above the nominal 90%.
+- **False positives are at the nominal rate overall, and the state row is the one to watch.** 6.2% ± 1.2 on states (3.8% before) and 3.8% ± 1.0 on metros (5.2% before); 5.0% over the 800 cells of the two rows. Panel by panel, the change from the old twin is +2.5 ± 1.5 points on states and −1.5 ± 1.4 on metros: neither is two standard errors, and they point opposite ways.
+- **More short-history plans get an MDE** (179 of 200 against 162 on states, 172 against 147 on metros; §10.1), and a lift of that size is detected at least as often as planned.
+- **The comparison of two cells still covers the true difference**: 99.0% with no effect on states and on metros, 99.4% with a lift in one cell (§7.2).
 
-**What turning it on would mean.** It is a change to the estimator, so it is a decision and not a fix:
+**On a long history the first design's planned MDE is further off** (`validation/selection_study.py`, §10.1). With 32 weeks of history, real tests detect a lift equal to the planned MDE of the design ranked first 65.8% ± 2.4 of the time, against 71.0% ± 2.3 on control markets as they are and the 80% the plan promises. The same design's estimate leans less (above the truth by 5.1% ± 2.3 of the lift, against 9.5% ± 2.2), and its false positives are at the nominal rate (4.5% and 5.0%, against 5.8% and 6.5%). So with this twin the estimate is nearer the truth, and an older weakness of the planner shows more plainly: it puts the smallest of five planned MDEs first. §10.1 has the table and what is open.
 
-- The default would no longer be the model that GeoLift fits by default. The gating comparison of §12 would stay on the unscaled path and keep checking the engine; the scaled path would rest on FOSIT's own simulations, as the national holdout does.
-- A plan would lock one more field. The schema, the lock step in the app and the skill, the plan page and the report would each have to carry it and say which twin was used. Plans locked before would read as locked.
-- The market search scores and gates twins without scaling (§9.3), and the plan's fit limit for the Read check comes from those scores. Both would have to use the scaled twin. In the studies above the search and its gates are unscaled, the sizing and the read are scaled, and no fit limit is set.
-- The evidence is synthetic: two cells, one surge shape, one decline, level steps.
+**What this rests on.**
 
-**Status: off.** `validation/stress_study.py` and `validation/calibration_study.py` take `--donor-scale cell_level`; `tests/test_donor_scale.py` holds the option's behaviour.
+- It is no longer the model that GeoLift fits by default. The gating comparison of §12 stays on control markets as they are and keeps checking the engine; this step rests on FOSIT's own simulations, as the national holdout does.
+- The evidence is synthetic: two cells, one surge shape and its mirror image, level steps, sales histories of 18 and 32 weeks. Three or more cells and real seasons are not measured.
+- `tests/test_donor_scale.py` holds the behaviour: what the planner answers, that the search's fit is the read's fit for the locked twin, that the app, the skill and the schema carry the field, and that a plan without it reads as before.
 
 ---
 
@@ -245,7 +258,7 @@ iid detects more lifts, but it overstates its certainty: about 1 in 8 null tests
 
 > **In plain English:** Before trusting a range, we test the method on fake cells: groups of markets that got no ads, over the very same dates. If the method finds "effects" in those fake cells more often than it should, we widen the real range until it doesn't. Ranges only ever get wider, never narrower.
 
-**Why.** Conformal inference (§5.1) is exact when the gap between a cell and its twin behaves the same in every stretch of time. Real twins drift: a cell and its donors respond a little differently to slow-moving shocks, and when the donor pool is small the twin can't fully cancel that. A slowly wandering gap is largest at the ends of the series, and the test window *is* the end of the series. So the post-period looks more extreme than a typical stretch for reasons that have nothing to do with the ads. We found this when planning on synthetic data exactly as the app does (market search, then the design with the best sensitivity): nominal 90% ranges held zero with no effect only **83% to 84%** of the time on state-level panels and **87% to 88%** on metro-level ones, with false "positive" verdicts at **5.5% to 10.5%** against a nominal 5% (the "before" figures in the table below). More history, a different ridge penalty and per-market linear trends did not fix it (per-market trends over-corrected, tripling the range).
+**Why.** Conformal inference (§5.1) is exact when the gap between a cell and its twin behaves the same in every stretch of time. Real twins drift: a cell and its donors respond a little differently to slow-moving shocks, and when the donor pool is small the twin can't fully cancel that. A slowly wandering gap is largest at the ends of the series, and the test window *is* the end of the series. So the post-period looks more extreme than a typical stretch for reasons that have nothing to do with the ads. We found this when planning on synthetic data exactly as the app does (market search, then the design with the best sensitivity): nominal 90% ranges held zero with no effect only **83% to 86%** of the time on state-level panels and **88%** on metro-level ones, with false "positive" verdicts at **5.5% to 12.0%** against a nominal 5% (the "before" figures in the table below). More history, a different ridge penalty and per-market linear trends did not fix it (per-market trends over-corrected, tripling the range).
 
 **Procedure** (`core/fosit/placebo.py`). For each cell and KPI:
 
@@ -260,31 +273,36 @@ The power simulation (§10) applies the same rule: a placebo window counts as "d
 
 | Data · design | Plans with an MDE | Covers zero, no effect: before → after (90% nominal) | "Positive", no effect: before → after (5% nominal) | Planned MDE detected, after (80% planned) | Median planned MDE, before → after |
 |---|---|---|---|---|---|
-| 51 states · two cells (200 panels, 400 cells) | 162 | 83.2% → **94.2%** | 10.5% → **3.8%** | 80.2% | 15.6% → 15.9% |
-| the same, twin fit judged on daily sales (193 panels, 386 cells) | 153 | 83.7% → **93.5%** | 7.3% → **2.3%** | 81.7% | 16.9% → 17.5% |
+| 51 states · two cells (200 panels, 400 cells) | 179 | 82.8% → **92.8%** | 12.0% → **6.2%** | 90.5% | 17.5% → 17.5% |
+| the same, twin fit judged on daily sales (189 panels, 378 cells) | 171 | 85.7% → **92.9%** | 8.2% → **4.0%** | 81.3% | 16.2% → 16.2% |
 | 51 states · national holdout (200 panels) | 137 | 83.0% → **93.0%** | 7.5% → **1.5%** | 81.8% | 13.8% → 13.8% |
-| 250 metros · two cells (200 panels, 400 cells) | 147 | 86.8% → **92.0%** | 8.0% → **5.2%** | 89.8% | 17.5% → 17.5% |
+| 250 metros · two cells (200 panels, 400 cells) | 172 | 88.0% → **93.2%** | 5.8% → **3.8%** | 91.9% | 17.5% → 18.1% |
 | 250 metros · national holdout (200 panels) | 106 | 88.0% → **94.0%** | 5.5% → **3.0%** | 91.5% | 16.2% → 18.1% |
+
+The two-cell rows are plans as the app makes them now: searched, sized and read with each control market at the cell's level (§4.6). With a panel as the unit, the standard error of a false-positive figure is about 1.0 to 1.2 points after calibration, and of a coverage figure about 1.3. So the two-cell false positives, 6.2% on states and 3.8% on metros, are each about one standard error from the nominal 5%, on opposite sides; over the 800 cells of the two rows they are 5.0%. The same plans on control markets as they are (plans locked before 2026-12-04) are in §4.6.
 
 The planned sensitivity moves little (the metro holdout most, from 16.2% to 18.1%): the placebo range binds mostly in the null cases it was built for. The head-to-head (§7.2) was already conservative (its joint region covered the true difference 97% to 99% of the time on the state panels), so it is not recalibrated. Planning takes about twice as long (the placebo cells are extra fits).
 
 **How to read the table.** All plans stand on 18 weeks of history. On so short a file the planner cannot size every design (§10.1): "plans with an MDE" counts the panels where it could, in the run with calibration. A plan with no MDE is read with no effect only, so it is in the first two result columns and not in the last two.
 
-**This table was restated on 2026-12-04**, for three reasons:
+**This table was restated on 2026-12-04**, for four reasons:
 
 1. *Plans with no MDE.* Until then the study counted such a plan as a 30% MDE and read it with a 30% lift. That put easy detections into "planned MDE detected" and 30% entries into the median. The last two columns printed before were 85.5% and 21.2% → 20.0% (states, two cells), 86.5% and 19.4% (states, holdout), 91.7% and 25.6% (metros, two cells), 90.0% and 20.6% → 30.0% (metros, holdout).
-2. *The first row was older than the weekly fit gate* (§9.3, 2026-11-09). At this size (about 6,500 orders a day in two cells) the planner now judges the twin on weekly totals. Every panel then gets a design (193 of 200 before), and plain ranges are worse before calibration: 10.5% false positives against 7.3%. With calibration they hold (3.8%). The second row is the same study with the fit judged on daily sales; its first two result columns are exactly the ones printed before (83.7% → 93.5%, 7.3% → 2.3%).
+2. *The first row was older than the weekly fit gate* (§9.3, 2026-11-09). At this size (about 6,500 orders a day in two cells) the planner now judges the twin on weekly totals. Every panel then gets a design (193 of 200 before), and plain ranges are worse before calibration: 10.5% false positives against 7.3% (with control markets as they are; point 4). With calibration they held (3.8%). The second row is the same study with the fit judged on daily sales; on control markets as they are, its first two result columns were exactly the ones printed before (83.7% → 93.5%, 7.3% → 2.3%).
 3. *The metro rows had 60 panels* and now have 200. They printed 85.8% → 92.5% and 8.3% → 5.8% (two cells), 85.0% → 88.3% and 6.7% → 5.0% (holdout).
+4. *The two-cell rows follow the new default twin* (§4.6). With points 1 to 3 applied and control markets as they are, they read: states 162 plans with an MDE, 83.2% → 94.2%, 10.5% → 3.8%, 80.2%, 15.6% → 15.9%; the same with the fit judged on daily sales (193 panels) 153, 83.7% → 93.5%, 7.3% → 2.3%, 81.7%, 16.9% → 17.5%; metros 147, 86.8% → 92.0%, 8.0% → 5.2%, 89.8%, 17.5% → 17.5%. The holdout rows do not change: a holdout does not use this step.
 
 Plans locked before this check existed (no `method.placebo_calibration`) are read exactly as locked, with plain conformal ranges, and the report says so.
 
 ### 5.7 When the test period is not like the history
 
-> **In plain English:** FOSIT's own test panels have a future that looks like the past. A real test often runs into a season. We changed the test period on purpose and measured what the read does. False alarms stay rare and the ranges still cover the truth, but the best estimate moves: when sales everywhere rise during the test, a geo-cells read shows a little too much effect, and when they fall, a little too little.
+> **In plain English:** FOSIT's own test panels have a future that looks like the past. A real test often runs into a season. We changed the test period on purpose and measured what the read does. False alarms stay rare and the ranges still cover the truth, but the best estimate moved: when sales everywhere rose during the test, a geo-cells read showed a little too much effect, and when they fell, a little too little. That is how a plan locked before 2026-12-04 reads. A new plan first brings every control market to the cell's size (§4.6), and on the same panels the error went away.
 
 The calibration evidence above comes from `synthetic.make_panel`, a factor model whose test period is drawn the same way as its history. An independent review (docs/REVIEW.md) changed the panels and found estimates running high when a holiday-style surge fell in the test window. `validation/stress_study.py` repeats that with a paired design: a test is planned on the history only, so one plan serves the unchanged panel and every panel that differs only in the test window, and the difference is taken panel by panel.
 
-Setup: 250 metro areas, two cells, planned as the app plans (18 weeks of history, a 4-week test, a 1-week cooldown, 40 placebo cells), 200 panels. The surge starts on day 10 of the test, is full 10 days later, and has an amplitude of about N(0.4, 0.12) per market. The decline is its mirror image. The steps are lasting level changes of exp(N(0, 0.2)) in a tenth of the markets at a random date, which change the history too, so that arm is planned again. Mean ± standard error; in brackets, the difference from the unchanged panel on the same seed. In 53 of the 200 panels the planner could not size the top design (it cannot see a lift under 50%); those panels have no "planned MDE" entry, and the median planned MDE of the other 147 is 17.5%. (Until 2026-12-04 `calibration_study.py` put 30% in place of a missing MDE, which is why it reported a higher median on the same panels; its figures are restated in §5.6.)
+**Which plans these tables describe.** The tables in this section are for control markets as they are: the twin of every plan locked before 2026-12-04, and of the studies with `--donor-scale none`. The same panels with the twin that new plans use are in §4.6.
+
+Setup: 250 metro areas, two cells, planned as the app planned until 2026-12-04 (18 weeks of history, a 4-week test, a 1-week cooldown, 40 placebo cells), 200 panels. The surge starts on day 10 of the test, is full 10 days later, and has an amplitude of about N(0.4, 0.12) per market. The decline is its mirror image. The steps are lasting level changes of exp(N(0, 0.2)) in a tenth of the markets at a random date, which change the history too, so that arm is planned again. Mean ± standard error; in brackets, the difference from the unchanged panel on the same seed. In 53 of the 200 panels the planner could not size the top design (it cannot see a lift under 50%); those panels have no "planned MDE" entry, and the median planned MDE of the other 147 is 17.5%. (Until 2026-12-04 `calibration_study.py` put 30% in place of a missing MDE, which is why it reported a higher median on the same panels; its figures are restated in §5.6.)
 
 | Test period | No effect: estimate, as a share of the cell's sales | True lift 10%: error of the estimate | True lift 25% | True lift = planned MDE |
 |---|---|---|---|---|
@@ -309,15 +327,16 @@ What this shows:
 - **The honesty checks hold.** False positives stay at the nominal rate and the calibrated ranges cover the truth at least as often as planned: placebo cells meet the same surge, so the ranges widen with it. Detection at the planned MDE is 88% to 90% against a planned 80%, so the planned MDE is not optimistic on these panels.
 - **Lasting level steps in a few markets** move the estimate little; the differences are within about two standard errors.
 
-What this means for a decision: a geo-cells result from a test that ran into a season the history does not have (a holiday peak, a sale, a slump) carries an extra error of about one twentieth of the market-wide change in sales, in the direction of that change. The national holdout and the vendor split work on indexed series (§13.3) and are not expected to have it; that is not yet measured. Bringing each donor to the cell's level takes most of this error away on the same panels (§4.6: +0.19% ± 0.12 of sales where the surge added +1.33%). That option is built and off; turning it on is an open decision. Until then this is a stated limitation (§15).
+What this means for a decision: a geo-cells result from a plan locked before 2026-12-04, from a test that ran into a season the history does not have (a holiday peak, a sale, a slump), carries an extra error of about one twentieth of the market-wide change in sales, in the direction of that change (§15). The national holdout and the vendor split work on indexed series (§13.3) and are not expected to have it; that is not yet measured. A new geo-cells plan brings each donor to the cell's level, and on the same panels the surge then moved the estimate by −0.06% ± 0.11 of sales where it added +1.33% (§4.6).
 
 ```
-python validation/stress_study.py --seeds 200 --workers 6                         # point estimates, all four arms
-python validation/stress_study.py --seeds 200 --workers 6 --scenario surge --coverage --grid-scan
-python validation/stress_study.py --seeds 200 --workers 6 --coverage --donor-scale cell_level     # §4.6, all four arms
+python validation/stress_study.py --seeds 200 --workers 6 --donor-scale none                      # point estimates, all four arms
+python validation/stress_study.py --seeds 200 --workers 6 --donor-scale none --scenario surge --coverage --grid-scan
+python validation/stress_study.py --seeds 200 --workers 6                                          # §4.6: the twin of new plans, point estimates
+python validation/stress_study.py --seeds 200 --workers 6 --coverage --grid-scan                   # §4.6: the same, calibrated ranges
 ```
 
-About 20 seconds a panel on one core (12 minutes for 200 panels on 6 cores). The second command also reports the comparison scan quoted in §7.2. `.github/workflows/validation.yml` runs the study on manual dispatch.
+About 20 to 30 seconds a panel on one core for point estimates (10 to 12 minutes for 200 panels on 6 cores), and about twice that with calibrated ranges. The second and the fourth command also report the comparison scan quoted in §7.2. `.github/workflows/validation.yml` runs the study on manual dispatch.
 
 ---
 
@@ -367,7 +386,7 @@ The two cells share the same days, the same control pool, and the same national 
 4. Joint $(1-\alpha)$ region: $R = \{(\tau_a, \tau_b) : p > \alpha\}$.
 5. Interval for any comparison $f$ (Δ iROAS, Δ iCPA, ratio): $[\min_R f,\ \max_R f]$. Each cell's grid starts with 41 hypothesized effects spanning its widest reported interval plus 25% on each side, so endpoints are accurate to about 1/40 of that span. **The region must close inside both grids.** The joint region is wider than each cell's own interval at the same level (on `examples/vendor_split`, 1.7 times as wide at 95%), so it can reach the grid's edge. When it does at the widest level, the grid grows on that side by 40 points at the same step, keeping its points, up to three times. A level whose region still reaches an edge, or a side where the cell's own interval has no end, gets **no interval** ("not defined") and no "distinguishable" call: a region cut off at the edge would print as a range that is narrower than the test supports. Δ iCPA and the iCPA ratio are reported only if every point in the region has positive incremental orders for both cells. Implementation: `core/fosit/read.py::head_to_head`, `core/fosit/conformal.py::extend_grid`.
 
-   *Correction (2026-12, from an independent review).* Until this change the grid never grew, and a region that reached its edge was read as if it ended there. The error ran one way: a range too narrow, so a false "distinguishable". On `examples/vendor_split` the 95% range of the difference in orders per 1,000 spent printed as 3.6 to 110.1; it is −10.0 to 110.1. Plans locked by the app or the skill (α = 0.10, with 90% and 95% reported) decide on the 90% region, which closed inside the first grid in all three shipped examples, so their decisions did not change. A plan with α = 0.05, or with 90% as its only reported level, decided on a region that could be cut off: `examples/vendor_split` at α = 0.05 said "distinguishable" and now says "not distinguishable". `tests/test_head_to_head.py` holds these cases. On 200 synthetic two-cell panels planned as the app plans (`validation/stress_study.py --coverage --grid-scan`), the 90% region reached the first grid's edge in 27 panels with no effect in either cell and in 82 with a 25% lift in one cell. The decision changed in none of the first and in 5 of the second (67.5% "distinguishable" before, 65.0% now): the old call pointed the right way there, but the test did not support it at the stated level.
+   *Correction (2026-12, from an independent review).* Until this change the grid never grew, and a region that reached its edge was read as if it ended there. The error ran one way: a range too narrow, so a false "distinguishable". On `examples/vendor_split` the 95% range of the difference in orders per 1,000 spent printed as 3.6 to 110.1; it is −10.0 to 110.1. Plans locked by the app or the skill (α = 0.10, with 90% and 95% reported) decide on the 90% region, which closed inside the first grid in all three shipped examples, so their decisions did not change. A plan with α = 0.05, or with 90% as its only reported level, decided on a region that could be cut off: `examples/vendor_split` at α = 0.05 said "distinguishable" and now says "not distinguishable". `tests/test_head_to_head.py` holds these cases. On 200 synthetic two-cell panels planned as the app planned at the time (`validation/stress_study.py --donor-scale none --coverage --grid-scan`), the 90% region reached the first grid's edge in 27 panels with no effect in either cell and in 82 with a 25% lift in one cell. The decision changed in none of the first and in 5 of the second (67.5% "distinguishable" before, 65.0% now): the old call pointed the right way there, but the test did not support it at the stated level. With the twin that new plans use (§4.6; the same command without `--donor-scale none`) the region reached the edge in 35 and 91 panels, and the decision changed in none and in 4 (61.5% "distinguishable" on the first grid alone, 59.5% with the grid grown).
 
 **Properties:** valid for all comparisons at once, preserves cross-cell correlation, and uses the same machinery as the per-cell results. Projection is **conservative**: intervals for the difference are somewhat wider than a test built for one specific difference. This is deliberate. FOSIT should be slow to declare a winner between two vendors.
 
@@ -405,20 +424,21 @@ Head-to-head verdict: "**{a} vs {b}: distinguishable**" if the Δ interval exclu
 
 **An early read gets no verdict.** A read before the plan's end (§11.1) is an **early read**, and the Timing check is blocking for it (§11): every cell is **inconclusive**, no comparison is called ("too early"), and the answer in plain words is "it is too early to tell … do not decide yet". The estimates and ranges for the days so far are shown, labelled as an early read. The verdict that those days alone would give is kept in the result as `provisional_verdict` (comparisons: `provisional_distinguishable`), with the date of the read (`read_on`), for the record and for the study below; no screen shows it. The read at the plan's end is not changed by earlier looks.
 
-*Why.* A locked plan has one read. Each extra look is one more chance for noise to give a "positive". `validation/early_read_study.py` plans 200 two-cell tests as the app does (250 metro areas, a 28-day test with a 7-day cooldown, 40 placebo cells; 147 could be sized, median planned MDE 17.5%) and reads each one at days 10, 14, 18, 21 and 28 and at the planned end, with the verdict rule applied to the days so far.
+*Why.* A locked plan has one read. Each extra look is one more chance for noise to give a "positive". `validation/early_read_study.py` plans 200 two-cell tests as the app does (250 metro areas, a 28-day test with a 7-day cooldown, 40 placebo cells; 172 could be sized, median planned MDE 18.1%) and reads each one at days 10, 14, 18, 21 and 28 and at the planned end, with the verdict rule applied to the days so far. In brackets: the same study on control markets as they are (plans locked before 2026-12-04, §4.6; 147 sized, 294 cells).
 
-| With no effect (294 cells; nominal 5%) | Cells called "positive" |
+| With no effect (344 cells; nominal 5%) | Cells called "positive" |
 |---|---|
-| The planned read alone | 4.4% ± 1.2 |
-| One early look (day 10, 14, 18, 21, 28) | 3.1%, 4.4%, 4.4%, 5.8%, 5.8% |
-| Any of the five early looks | 8.8% |
-| Any weekly look (days 14, 21, 28) or the planned read | 8.2% |
-| "Positive" at an early look, and not at the planned read | 4.8% |
+| The planned read alone | 3.5% ± 1.0 (4.4% ± 1.2) |
+| One early look (day 10, 14, 18, 21, 28) | 6.7%, 6.4%, 4.7%, 5.8%, 4.7% (3.1%, 4.4%, 4.4%, 5.8%, 5.8%) |
+| Any of the five early looks | 12.2% (8.8%) |
+| Any weekly look (days 14, 21, 28) or the planned read | 10.8% (8.2%) |
+| "Positive" at an early look, and not at the planned read | 9.3% (4.8%) |
 
-Each look on its own is calibrated. Taking the first "positive" from several looks is not: it about doubles the false positives. With a real lift equal to the planned MDE in one cell, 3.4% of those cells got "no detectable lift" at some early look, and 1.4% got it and then "positive" at the planned read. Early looks did not lack power on these panels (94 to 98% "positive" at that lift, against 89.8% at the planned read, whose last week is a cooldown that the study gives no lift), so the rule costs waiting time and nothing else. FOSIT has no rule for planned early looks at a stricter level (alpha spending); such a rule would have to be locked in the plan.
+Each look on its own is near the nominal rate: every single figure is ± 1.0 to 1.3, and the two earliest looks are the highest, at 6.7% and 6.4%. Taking the first "positive" from several looks is not: it gives about three times the planned read's false positives (about twice on control markets as they are). With a real lift equal to the planned MDE in one cell, 1.2% of those cells got "no detectable lift" at some early look (3.4%), and 0.6% got it and then "positive" at the planned read (1.4%). Early looks did not lack power on these panels (about 98% "positive" at that lift, against 91.9% at the planned read, whose last week is a cooldown that the study gives no lift), so the rule costs waiting time and nothing else. FOSIT has no rule for planned early looks at a stricter level (alpha spending); such a rule would have to be locked in the plan.
 
 ```
 python validation/early_read_study.py --seeds 200 --workers 6        # about 10 minutes on 6 cores
+python validation/early_read_study.py --seeds 200 --workers 6 --donor-scale none     # the figures in brackets
 ```
 
 **Multiplicity:** the plan names one **primary** metric (default: head-to-head Δ iCPA on orders, or Δ iROAS if revenue is primary). Everything else is labelled *secondary*. We don't adjust secondary intervals, and we say so.
@@ -449,7 +469,7 @@ Randomizing within strata gives balance by construction and means **no one hand-
 ### 9.3 Scoring
 
 - **Eligibility:** a geo can be a treatment candidate only if it isn't excluded, is treatment-eligible (non-CBSA remainders aren't by default), has nonzero KPI on at least half the pre-period days, and holds at most half of $s_{\max}$ on its own, so no single market dominates a cell.
-- **Fit (holdout):** for each cell, fit on the pre-period minus its final $H$ days ($H$ = shortest planned test length), forecast those $H$ days, and compute nRMSE. The holdout keeps us from rewarding designs that only *look* good in-sample. For speed this runs in two stages. Every candidate that passes the share and balance gates is screened with plain synthetic control. The best 60 are then re-scored with full ASCM (λ by cross-validation), and that score is the one reported and gated.
+- **Fit (holdout):** for each cell, fit on the pre-period minus its final $H$ days ($H$ = shortest planned test length), forecast those $H$ days, and compute nRMSE. The holdout keeps us from rewarding designs that only *look* good in-sample. For speed this runs in two stages. Every candidate that passes the share and balance gates is screened with plain synthetic control. The best 60 are then re-scored with full ASCM (λ by cross-validation), and that score is the one reported and gated. In a geo-cells search both stages use the twin of §4.6: each control market is first brought to the cell's level, with the constant taken from the days the twin is fitted on and not from the $H$ days it is scored on.
 - **Balance:** for each feature, the relative gap between cells, $|f_a - f_b| / \text{mean}(f_a, f_b)$ (for $K>2$, max over pairs). Balance score = the largest gap. Default gate: ≤ 10%.
 - **Gates:** share bounds, control share, fit ≤ threshold (default holdout nRMSE ≤ 10%), balance ≤ 10%.
 - **Small advertisers: fit judged on weekly totals.** A daily fit score can't tell a bad twin from small numbers. A group selling 80 orders a day swings about 11% from day to day by chance alone ($1/\sqrt{80}$), so even a perfect twin fails a 10% daily gate. Those swings cancel over a test of several weeks, which is the scale results are read at. So when the smallest group a design may have would sell fewer than 400 orders a day (the share minimum × national orders over the last 12 weeks; below that, chance alone is over 5% a day), fit is judged on **weekly totals**: the twin's daily misses are summed over 7-day blocks ending on the last day and compared with seven days of sales. A twin that drifts away still fails; day-to-day chance no longer does. The planner chooses automatically (`fit_period: auto`), or the user can force day or week. The choice is locked in the plan (`thresholds.pre_fit_period`), and the Read module's pre-period check uses the same rule. **Only the gate changes: the estimate, the ranges and the power simulation stay daily.** We first tried running the whole analysis on weekly totals; with about 20 weekly points the conformal test lost most of its power (many designs couldn't detect even a 50% lift), so it was dropped.
@@ -500,39 +520,43 @@ With at most 7 windows, power estimates are coarse (one window is about 14 point
 
 | Sales history (51 states, two cells, 100 panels) | History before each past window | Plans with no MDE | Median planned MDE of the others |
 |---|---|---|---|
-| 18 weeks | 8 weeks | 19 | 18.8% |
-| 22 weeks | 11 weeks | 4 | 15.3% |
-| 26 weeks | 15 weeks | 0 | 11.2% |
-| 32 weeks | 18 weeks | 0 | 10.6% |
-| 52 weeks | 18 weeks | 0 | 10.6% |
+| 18 weeks | 8 weeks | 11 (19) | 18.1% (18.8%) |
+| 22 weeks | 11 weeks | 3 (4) | 15.0% (15.3%) |
+| 26 weeks | 15 weeks | 0 (0) | 11.2% (11.2%) |
+| 32 weeks | 18 weeks | 0 (0) | 10.0% (10.6%) |
+| 52 weeks | 18 weeks | 0 (0) | 10.0% (10.6%) |
 
-On 18 weeks of history the first design had no MDE in 38 of 200 state panels with two cells and 63 of 200 with a national holdout, and in 53 of 200 metro panels with two cells and 94 of 200 with a national holdout (§5.6). Read as the app reads them, those same plans called a true 20% lift "positive" in 38 of 38 tests (two cells) and 59 of 63 (holdout), and a 30% lift in 38 of 38 and 61 of 63. So "no MDE" on a short file says that the simulation could not size the test, not that the test is weak. The curve now carries `history_short` (no MDE, and less history before each window than the plan's pre-period), and the planner, the designs page and the skill say "not sized: the sales file is too short for this check" and ask for 26 weeks of sales or more. With the plan's full pre-period before each window the old sentence stays. The table also shows that a short file gives a larger planned MDE where it gives one (18.8% against 10.6% on the same panels). Which of the two is nearer the truth is a separate question: real tests detect the short-file MDE about as often as planned or more often, and the long-file MDE less often than planned (the next paragraph). `validation/sizing_study.py` gives the table (no options) and the reads (`--read`, with `--design cells` or `holdout`, 200 panels).
+In brackets: the same panels on control markets as they are (plans locked before 2026-12-04, §4.6). On 250 metro areas the new twin leaves 12 of 100 plans without an MDE at 18 weeks and none from 22 weeks up.
+
+On 18 weeks of history the first design had no MDE in 21 of 200 state panels with two cells (38 on control markets as they are) and 63 of 200 with a national holdout, and in 28 of 200 metro panels with two cells (53) and 94 of 200 with a national holdout (§5.6). Read as the app reads them, those same plans called a true 20% lift "positive" in 20 of 21 tests (two cells; 38 of 38 on control markets as they are) and 59 of 63 (holdout), and a 30% lift in 21 of 21 (38 of 38) and 61 of 63. The 28 metro plans were "positive" in 28 of 28 at both lifts. So "no MDE" on a short file says that the simulation could not size the test, not that the test is weak. The curve now carries `history_short` (no MDE, and less history before each window than the plan's pre-period), and the planner, the designs page and the skill say "not sized: the sales file is too short for this check" and ask for 26 weeks of sales or more. With the plan's full pre-period before each window the old sentence stays. The table also shows that a short file gives a larger planned MDE where it gives one (18.1% against 10.0% on the same panels). Which of the two is nearer the truth is a separate question: real tests detect the short-file MDE about as often as planned or more often, and the long-file MDE less often than planned (the next paragraph). `validation/sizing_study.py` gives the table (no options) and the reads (`--read`, with `--design cells` or `holdout`, 200 panels).
 
 **With a long history the planned MDE is too good.** The design is picked and sized on the same weeks: the planner sizes its five best splits and puts the one with the smallest MDE first, and the smallest of five noisy numbers runs low. `validation/selection_study.py` measures what a plan then delivers. It plans as the app does on 32 weeks of history, so that every past window has the read's own 18-week pre-period (two cells, 200 panels, 10 windows), and reads fresh data in which cell 1 has a lift equal to the planned MDE of the design in use: once with the design ranked first, and once with one of the other four sized designs, drawn at random. Mean ± standard error:
 
 | Panels | Designs sized for | Design read | Median planned MDE | "Positive" at its own planned MDE (promise: 80%) | Range covers the truth | "Positive" with no effect (5% nominal) | Error of the estimate |
 |---|---|---|---|---|---|---|---|
-| 250 metros | 80% of windows (the app) | ranked first | 8.1% | **70.0% ± 3.2** | 95.5% | 5.8% ± 1.2 | +7.9% ± 3.0 |
-| 250 metros | 80% of windows (the app) | another, at random | 11.9% | 73.5% ± 3.1 | 95.0% | 3.0% ± 0.9 | −0.3% ± 2.8 |
-| 51 states | 80% of windows (the app) | ranked first | 10.6% | **72.0% ± 3.2** | 95.5% | 6.5% ± 1.2 | +11.1% ± 3.3 |
-| 51 states | 80% of windows (the app) | another, at random | 14.4% | 80.0% ± 2.8 | 91.0% | 4.8% ± 1.1 | +2.4% ± 2.6 |
-| 250 metros | 90% of windows | ranked first | 10.0% | 79.5% ± 2.9 | 96.5% | 6.0% ± 1.2 | +6.2% ± 2.6 |
-| 250 metros | 90% of windows | another, at random | 13.1% | 80.0% ± 2.8 | 96.0% | 2.8% ± 0.8 | −1.6% ± 2.4 |
-| 51 states | 90% of windows | ranked first | 12.5% | 78.0% ± 2.9 | 94.0% | 6.2% ± 1.2 | +9.3% ± 2.8 |
-| 51 states | 90% of windows | another, at random | 16.2% | 83.5% ± 2.6 | 91.5% | 5.2% ± 1.1 | +0.6% ± 2.3 |
+| 250 metros | 80% of windows (the app) | ranked first | 8.8% | **65.0% ± 3.4** | 96.5% | 4.5% ± 1.0 | +4.4% ± 3.6 |
+| 250 metros | 80% of windows (the app) | another, at random | 11.2% | 77.0% ± 3.0 | 94.5% | 4.2% ± 1.0 | +0.7% ± 2.7 |
+| 51 states | 80% of windows (the app) | ranked first | 10.0% | **66.5% ± 3.3** | 98.0% | 5.0% ± 1.1 | +5.8% ± 2.9 |
+| 51 states | 80% of windows (the app) | another, at random | 13.1% | 78.0% ± 2.9 | 93.0% | 4.8% ± 1.1 | +8.5% ± 3.4 |
+| 250 metros | 90% of windows | ranked first | 10.0% | 73.0% ± 3.1 | 97.5% | 3.8% ± 0.9 | +5.4% ± 2.9 |
+| 250 metros | 90% of windows | another, at random | 13.8% | 83.0% ± 2.7 | 96.0% | 3.5% ± 0.9 | −0.3% ± 2.3 |
+| 51 states | 90% of windows | ranked first | 11.2% | 74.0% ± 3.1 | 97.5% | 3.8% ± 0.9 | +4.9% ± 2.5 |
+| 51 states | 90% of windows | another, at random | 15.0% | 85.0% ± 2.5 | 92.5% | 5.8% ± 1.2 | +8.1% ± 2.9 |
 
-What this shows:
+These are plans as the app makes them now, with each control market at the cell's level from the search to the read (§4.6). What this shows:
 
-- **On a long history the design the planner puts first does not keep the promise of 80%.** Real tests detect its own planned MDE 70.0% ± 3.2 of the time on metro panels and 72.0% ± 3.2 on state panels.
-- **There are two causes, and the ranking is one of them.** On the same panel the first design is detected less often than the other one: by 3.5 ± 3.7 points on metros and 8.0 ± 3.7 on states, 5.8 ± 2.6 over the 400 panels. The second cause is the sizing itself: the MDE is the first lift at which 8 of 10 overlapping windows detect, and those windows are the weeks the design was fitted and gated on. On metros the design that was not picked also falls short (73.5% ± 3.1); on states it keeps the promise (80.0% ± 2.8). (The first version of this paragraph had the metro panels only and said that the ranking was not the cause. The state panels show that it is part of it.)
+- **On a long history the design the planner puts first does not keep the promise of 80%.** Real tests detect its own planned MDE 65.0% ± 3.4 of the time on metro panels and 66.5% ± 3.3 on state panels, 65.8% ± 2.4 over the 400 panels.
+- **The ranking is the main cause.** On the same panel the first design is detected less often than the other one: by 12.0 ± 4.5 points on metros and 11.5 ± 4.2 on states, 11.8 ± 3.1 over the 400 panels. A design that was not picked for its MDE comes close to the promise (77.0% ± 3.0 and 78.0% ± 2.9). The planner sizes five designs and puts the smallest MDE first, and the smallest of five noisy numbers runs low. The sizing has a part too: the MDE is the first lift at which 8 of 10 overlapping windows detect, and those windows are the weeks the design was fitted and gated on.
 - **On a short history the error runs the other way.** With 18 weeks the simulated test is weaker than the real one (the table above), and real tests detect the planned MDE 77% to 92% of the time, 80% or more in seven of the eight configurations measured (§5.6, §9.3, §13). The two effects are separate; a short file hides the first one.
-- **Sizing for 90% of the windows brings the first design to 78% to 80% in real tests** (79.5% ± 2.9 on metros, 78.0% ± 2.9 on states), at the price of a planned MDE about 2 points larger (8.1% to 10.0%, and 10.6% to 12.5%). The crossover planner already works this way (`replay_margin`, §14.4). **For geo designs this is an open decision, and nothing is changed**: the margin is measured here with two cells only, and on a short file it would make a cautious plan more cautious. A second candidate, a ranking that treats planned MDEs within one window of each other as equal and then prefers the better fit, is not built or measured.
-- **The design ranked first reads high.** At its planned MDE its estimate is above the truth by 7.9% ± 3.0 of the lift on metros and 11.1% ± 3.3 on states (9.5% ± 2.2 over both), roughly 1% of sales. The other design reads −0.3% ± 2.8 and +2.4% ± 2.6. With no effect the first design is called "positive" in 5.8% and 6.5% of cells, against 3.0% and 4.8% for the other and a nominal 5%. The ranges still cover the truth 94% of the time or more. A likely reason, not tested: the search prefers splits whose cell has lately run ahead of its twin. It is stated here and not corrected. (The 90% rows use the same panels as the 80% rows, so they are not a second observation.)
+- **Sizing for 90% of the windows is not enough for the first design.** It brings that design to 73.0% ± 3.1 on metros and 74.0% ± 3.1 on states, at the price of a planned MDE about 1.2 points larger (8.8% to 10.0%, and 10.0% to 11.2%), while the design that was not picked goes above the promise (83.0% and 85.0%). The crossover planner works with such a margin (`replay_margin`, §14.4). **For geo designs this is an open decision, and nothing is changed.** The figures point at the ranking more than at the sizing. A candidate that acts on the ranking, treating planned MDEs within one window of each other as equal and then preferring the better fit, is not built or measured.
+- **The estimates lean a little high.** At its planned MDE the first design's estimate is above the truth by 4.4% ± 3.6 of the lift on metros and 5.8% ± 2.9 on states (5.1% ± 2.3 over both), which is 0.2% and 0.4% of the cell's sales. With no effect it is called "positive" in 4.5% and 5.0% of cells, and the other design in 4.2% and 4.8%, against a nominal 5%. The ranges cover the truth 92% of the time or more. (The 90% rows use the same panels as the 80% rows, so they are not a second observation.)
+- **What the twin of §4.6 changed here.** The same study on control markets as they are (plans locked before 2026-12-04; `--donor-scale none`) gave, for the first design, 70.0% ± 3.2 on metros and 72.0% ± 3.2 on states (71.0% ± 2.3 over both), and 79.5% ± 2.9 and 78.0% ± 2.9 when sized for 90%; for the other design 73.5% ± 3.1 and 80.0% ± 2.8; first minus other 5.8 ± 2.6 points. That first design read high by 9.5% ± 2.2 of the lift (0.7% and 0.9% of sales), with 5.8% and 6.5% false positives. So with the new twin the first design leans less (5.1% ± 2.3 of the lift) and has false positives at the nominal rate, and it falls further short of its own planned MDE: 65.8% ± 2.4 against 71.0% ± 2.3. A likely reason, not tested: an estimate that ran high helped the old twin's first design over the line, as the surge does in §5.7. Earlier versions of this paragraph said first that the ranking was not the cause (metro panels only) and then that it was one of two causes (with the state panels).
 
 ```
 python validation/selection_study.py --seeds 200 --workers 6
 python validation/selection_study.py --seeds 200 --workers 6 --power-target 0.9
 python validation/selection_study.py --seeds 200 --workers 6 --unit state                      # and with --power-target 0.9
+python validation/selection_study.py --seeds 200 --workers 6 --donor-scale none                # plans locked before §4.6
 ```
 
 About 10 minutes each on 6 cores for the metro panels, 2 to 4 minutes for the states.
@@ -593,6 +617,7 @@ Unknown-geo impressions (`geo_id = *`) count as **unverifiable**, not as leakage
   1. **Matched (gating).** FOSIT runs with GeoLift's selected λ *and* GeoLift's test statistic (`sum_abs`). Same model, same test, so every number must agree. This validates the estimator and the conformal engine.
   2. **Defaults (informational).** Each tool uses its own defaults, side by side, with each one's error against the known truth. They differ by design: FOSIT picks λ with 7-day held-out blocks and tests the average effect; GeoLift picks λ with 1-day holdouts and tests every day. This table never fails the job.
 - GeoLift searches interval bounds on a fixed grid (mean ATT ± 6 × RMS of the post-period ATT, 250 points) and falls back to jackknife+ when no grid point is accepted. Bounds at the grid edge, or from the fallback, aren't conformal bounds, so they're skipped and reported.
+- **What the comparison covers, and what it does not.** Both tools get the same control-market series as they are. That checks FOSIT's synthetic-control weights, ridge step and conformal test against GeoLift's. A new geo-cells plan adds one step before them: each control market is brought to the cell's level (§4.6). The same engine then runs on those series. GeoLift has no such step, so the step itself, and the search and sizing that use it, rest on FOSIT's own simulations (§4.6, §5.6), as the national holdout's indexing does.
 
 | Quantity (matched comparison) | Tolerance |
 |---|---|
@@ -822,11 +847,12 @@ The shipped example `examples/crossover_small` (about 100 orders a day, lift 1.5
 - **Linear budget response:** power-by-budget curves assume no saturation (§10.2).
 - **Lift % uncertainty:** treats the counterfactual total as fixed (§6).
 - **Short histories:** under 8 weeks of pre-period, fit and power estimates are unreliable. FOSIT warns but doesn't block.
-- **A season inside the test window (geo cells, §5.7).** A market-wide rise or fall in sales during the test that the history does not have (a holiday peak, a sale, a slump) moves a geo-cells estimate by about one twentieth of that change, in its direction: with sales about 23% above normal over the read, about 1.3% of the cell's sales. False positives and coverage hold; the best estimate of a small lift is what moves. A change that hits only some markets is what the external-shocks check asks about. A fix is built and measured but off (§4.6).
+- **The planned MDE is too good on a long sales history (geo cells, §10.1).** On 32 weeks of history, a real test detected a lift equal to the planned MDE of the design the planner puts first 65.8% ± 2.4 of the time (two cells, 400 synthetic panels), against the 80% the plan promises; for plans locked before 2026-12-04 the figure was 71.0% ± 2.3. So a true lift of the planned size is found about two times in three, not four in five. The main cause is the ranking: the planner sizes five designs and puts the smallest planned MDE first. On an 18-week history plans are cautious instead. A planning margin and a ranking that prefers fit among near-equal MDEs are open decisions; neither is built.
+- **A season inside the test window (geo cells locked before 2026-12-04, §5.7).** In a plan without `method.donor_scale`, a market-wide rise or fall in sales during the test that the history does not have (a holiday peak, a sale, a slump) moves the estimate by about one twentieth of that change, in its direction: with sales about 23% above normal over the read, about 1.3% of the cell's sales. False positives and coverage hold; the best estimate of a small lift is what moves. A new plan brings each control market to the cell's level (§4.6), and the same surge then moved the estimate by −0.06% ± 0.11 of sales. That figure rests on synthetic panels with one surge shape and its mirror image. A change that hits only some markets is not removed by either twin; it is what the external-shocks check asks about.
 - **Out of scope for v1:** household-level holdouts, time-series-only reads without controls (for example, a past campaign that ran nationwide with no market held out), MMM (see README roadmap).
 - **National holdout:** the effect is measured in the holdout and applied to the campaign markets, which assumes the ads would have worked the same way there (§13.4).
 - **Crossover carryover (§14.3, §14.5).** Halves taking turns assumes that the ads' effect fades within days. Even then, its estimate of extra orders is about 20% low (2-week blocks); if the effect lasts longer than assumed, the estimate falls further, the range can miss the truth, and "no detectable lift" can be wrong. The low end of the range held in simulation. The read states the assumed half-life with every result, and shows how low the number reads for four fade times, but does not correct for it.
-- **Evidence is synthetic, and the GeoLift check is narrow.** Coverage, power and bias figures come from simulations on synthetic data with a known truth. The GeoLift comparison (§12) covers the geo-cells estimator only, with matched settings; the national holdout, vendor split, placebo calibration, weekly fit gate and crossover rest on FOSIT's own simulations (§5.6, §9.3, §13, §14.5). No independent review has been completed ([REVIEW.md](REVIEW.md)).
+- **Evidence is synthetic, and the GeoLift check is narrow.** Coverage, power and bias figures come from simulations on synthetic data with a known truth. The GeoLift comparison (§12) covers the geo-cells estimator only, with matched settings and on control markets as they are; the step that brings control markets to the cell's level, the national holdout, vendor split, placebo calibration, weekly fit gate and crossover rest on FOSIT's own simulations (§4.6, §5.6, §9.3, §13, §14.5). No independent review has been completed ([REVIEW.md](REVIEW.md)).
 - **Few markets, wider ranges.** With 51 states, twins drift more than with hundreds of metro areas. Plain conformal ranges were over-confident on such data; placebo calibration (§5.6) corrects that by widening them, so state-level tests need bigger effects to reach a verdict. Prefer metro areas (CBSAs) when vendors can target them.
 
 ---
@@ -845,6 +871,7 @@ The shipped example `examples/crossover_small` (about 100 orders a day, lift 1.5
 | Permutations | Moving-block (circular shifts). iid optional (§5.5) | ✓ |
 | Placebo calibration | 40 placebo cells per cell and KPI; report the hull with the conformal range (§5.6) | ✓ |
 | Donor screening | Drop donors with zero KPI on > 50% of pre-period days | ✓ |
+| Control markets in a geo-cells twin | Each scaled to the cell's pre-period average, in the search, the sizing and the read (§4.6). Not used by the national holdout, which indexes its series (§13.3), or by the crossover | ✓ (`method.donor_scale`; a plan without the field is read on the control markets as they are) |
 | Decision α | 0.10 (90% interval). 95% also reported | ✓ |
 | Head-to-head | Joint conformal region, projected | ✓ |
 | Cell share of national KPI | 3%–15% | ✓ |

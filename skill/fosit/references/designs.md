@@ -7,7 +7,7 @@ Recommend **one** design for the decision they need. Show alternatives only when
 ## The three designs
 
 ### Geo cells (`--design cells`)
-Each vendor gets its own small set of markets (default 3–15% of national sales per cell); everything else is a shared control that sees no test ads. A twin of each cell is built from the control markets.
+Each vendor gets its own small set of markets (default 3–15% of national sales per cell); everything else is a shared control that sees no test ads. A twin of each cell is built from the control markets. A new plan first scales each control market to the cell's average sales, so the twin follows a rise or fall in all markets in percent (the plan locks `method.donor_scale`; a plan locked before that is read as it was locked, and its report says so).
 - **Best for:** a clean vendor-vs-vendor comparison or a single channel test (`--cells 1`) where most of the country can go without the test media for a few weeks.
 - **Trade-off:** only a small share of sales is "in test", so detectable lifts depend heavily on budget.
 - Up to 6 cells.
@@ -52,4 +52,4 @@ At a few hundred orders a day, day-to-day chance is larger than 10% in a small g
 Leave out markets with something unusual during the test (a local promotion, store opening, a market a vendor can't reach): `--exclude ID:reason`. Excluded markets are dropped from the analysis entirely.
 
 ## Defaults worth knowing
-Decision level 90% (95% also reported); moving-block conformal inference with placebo calibration (40 placebo cells); fit gate ≤ 10% holdout error; balance gate ≤ 10% gap; power target 80%; leakage warning above 5% of impressions outside assigned markets.
+Decision level 90% (95% also reported); moving-block conformal inference with placebo calibration (40 placebo cells); geo cells: control markets scaled to the cell's size; fit gate ≤ 10% holdout error; balance gate ≤ 10% gap; power target 80%; leakage warning above 5% of impressions outside assigned markets.

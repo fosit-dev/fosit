@@ -96,7 +96,9 @@ def main() -> None:
     # Plan exactly as the app does: market search ranked by sensitivity (api.find_designs), take design 1
     loaded = api.load_history(history_csv, "cbsa")
     assert loaded["ok"], loaded["issues"]
-    found = api.find_designs({"n_cells": 2, "kpi": "orders", "pre_days": PRE_DAYS, "durations": [TEST_DAYS],
+    # The shipped geo-cells examples are plans from before METHODOLOGY §4.6: no method.donor_scale, twins on raw
+    # control markets. "none" keeps this script reproducing them (new plans from the app and the skill lock "cell_level").
+    found = api.find_designs({"donor_scale": "none", "n_cells": 2, "kpi": "orders", "pre_days": PRE_DAYS, "durations": [TEST_DAYS],
                               "cooldown_days": COOLDOWN, "seed": SEED, "budgets": BUDGETS})
     best = found["designs"][0]
 

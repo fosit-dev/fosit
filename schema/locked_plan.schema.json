@@ -384,6 +384,12 @@
               "minimum": 0,
               "maximum": 1
             },
+            "donor_scale": {
+              "description": "Geo cells only (METHODOLOGY 4.6): each control market is brought to the cell's pre-period level before the twin is built. Absent: control markets are used as they are.",
+              "enum": [
+                "cell_level"
+              ]
+            },
             "seed": {
               "type": "integer",
               "minimum": 0

@@ -59,6 +59,17 @@ def screen_donors(panel: Panel, kpi: str, donor_geos, pre_cols: np.ndarray,
     return keep, drop
 
 
+def at_cell_level(y1: np.ndarray, Y0: np.ndarray, n_pre: int) -> np.ndarray:
+    """Donors at the cell's level (§4.6): each donor times the one constant that puts its average over the first n_pre
+    days at the cell's. Only those days set the constant, so nothing from the test window enters it. A donor with no
+    sales in those days is left as it is, and so is every donor when the cell has none: there is no level to match."""
+    m1 = float(y1[:n_pre].mean())
+    if m1 <= 0:
+        return Y0
+    m0 = Y0[:, :n_pre].mean(axis=1, keepdims=True)
+    return Y0 * np.where(m0 > 0, m1 / np.where(m0 > 0, m0, 1.0), 1.0)
+
+
 def cell_series(panel: Panel, kpi: str, cell_geos, donor_geos, pre_cols: np.ndarray, post_cols: np.ndarray,
                 min_nonzero_share: float = DONOR_MIN_NONZERO_SHARE, scale_donors: bool = False) -> CellSeries:
     """Assemble y1 / Y0 for the given pre-period and measurement-window column indices.
@@ -76,10 +87,7 @@ def cell_series(panel: Panel, kpi: str, cell_geos, donor_geos, pre_cols: np.ndar
     y1 = mat[np.ix_(panel.rows(cell_geos), cols)].mean(axis=0)
     Y0 = mat[np.ix_(panel.rows(donors), cols)]
     if scale_donors:
-        m1 = float(y1[: len(pre_cols)].mean())
-        m0 = Y0[:, : len(pre_cols)].mean(axis=1, keepdims=True)
-        if m1 > 0:                      # a cell with no sales before the test has no level to bring the donors to
-            Y0 = Y0 * np.where(m0 > 0, m1 / np.where(m0 > 0, m0, 1.0), 1.0)
+        Y0 = at_cell_level(y1, Y0, len(pre_cols))
     return CellSeries(y1, Y0, donors, dropped, len(cell_geos), len(pre_cols), len(post_cols), panel.dates[cols])
 
 

@@ -178,6 +178,7 @@ function DesignCard({ d, rank, s, set, chosen }: { d: DesignResult; rank: number
       const c = await callPython<typeof chart>("design_chart", {
         cells: d.cells, control: d.control, kpi: s.primaryKpi, pre_days: preDays(s), holdout_days: Math.min(...s.durations),
         design: cross ? "crossover" : holdout ? "national_holdout" : "geo_cells",
+        donor_scale: s.result?.donor_scale ?? null,       // the twin that the search scored (METHODOLOGY §4.6)
       }).catch(() => null);
       setChart(c);
     }

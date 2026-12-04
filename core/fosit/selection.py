@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from . import ascm
-from .estimate import DONOR_MIN_NONZERO_SHARE, fit_error
+from .estimate import DONOR_MIN_NONZERO_SHARE, at_cell_level, fit_error
 from .holdout import index_rows
 from .panel import Panel
 
@@ -50,6 +50,9 @@ class SelectionConfig:
     # day-to-day counting noise swamps a daily score). test_days should be a multiple of it.
     fit_period: int = 1
     min_holdout_geos: int = 10          # a twin built from a handful of markets leans on one or two of them (§13.2)
+    # Geo cells: score each twin with its donors at the cell's level (§4.6), as the read will build it when the plan
+    # locks method.donor_scale = "cell_level". The level is set on the days the twin is fitted on, never the scored days.
+    scale_donors: bool = False
 
 
 @dataclass
@@ -263,7 +266,8 @@ class MarketSelector:
         out = []
         for rows in cell_rows:
             y1 = self.Y[rows].mean(axis=0)
-            fit = ascm.fit(y1, self.Y[donors], n_fit, augment=augment)
+            Y0 = at_cell_level(y1, self.Y[donors], n_fit) if self.cfg.scale_donors else self.Y[donors]
+            fit = ascm.fit(y1, Y0, n_fit, augment=augment)
             r = (y1 - fit.counterfactual)[n_fit:] if h else (y1 - fit.counterfactual)
             out.append(fit_error(r, float(y1[:n_fit].mean()), self.cfg.fit_period))
         return out

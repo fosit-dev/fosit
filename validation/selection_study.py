@@ -59,13 +59,13 @@ def mde_of(d: dict) -> float | None:
 
 
 def one_seed(args) -> list[dict]:
-    seed, placebos, power_target, unit = args
+    seed, placebos, power_target, unit, donor_scale = args
     t0 = time.time()
     df = panel_for(seed, unit)
     api.load_history(df[df.date < TEST_START].to_csv(index=False), unit)
     found = api.find_designs({"design": "geo_cells", "n_cells": 2, "pre_days": PRE, "durations": [TEST_DAYS], "seed": seed,
                               "budgets": [100000] * 2, "power_designs": POWER_DESIGNS, "placebos": placebos, "fit_period": "auto",
-                              "power_target": power_target})
+                              "power_target": power_target, "donor_scale": donor_scale or api.DONOR_SCALE})
     sized = [(rank, d) for rank, d in enumerate(found["designs"]) if d.get("power")]
     if len(sized) < 2 or mde_of(sized[0][1]) is None:
         return [{"seed": seed, "role": "not usable", "sized": len(sized)}]
@@ -77,7 +77,7 @@ def one_seed(args) -> list[dict]:
     rows = []
     for role, rank, d in picks:
         mde = mde_of(d)
-        c = commitment_for(d, seed, placebos, mde)
+        c = commitment_for(d, seed, placebos, mde, donor_scale=found["donor_scale"])
         c["dates"]["pre_start"] = (pd.Timestamp(TEST_START) - pd.Timedelta(days=PRE)).strftime("%Y-%m-%d")
         m0 = df.geo_id.isin(d["cells"][0]) & in_test
         for name, lift in (("none", 0.0), ("MDE", mde)):
@@ -138,11 +138,14 @@ def main() -> None:
     p.add_argument("--unit", choices=["cbsa", "state"], default="cbsa", help="250 metro areas (default) or 51 states")
     p.add_argument("--power-target", type=float, default=0.8,
                    help="share of placebo windows that must detect the planned MDE (the app: 0.8)")
+    p.add_argument("--donor-scale", choices=["cell_level", "none"],
+                   help="geo cells: the twin to plan and read with (§4.6). Default: the planner's own, as the app locks it "
+                   "(cell_level: each donor at the cell's level). none: raw donors, as FOSIT did before")
     p.add_argument("--out", help="write one row per panel, design and lift to this CSV file")
     a = p.parse_args()
     t0 = time.time()
     with ProcessPoolExecutor(a.workers) as pool:
-        rows = [r for rs in pool.map(one_seed, [(s, a.placebos, a.power_target, a.unit) for s in range(a.seeds)]) for r in rs]
+        rows = [r for rs in pool.map(one_seed, [(s, a.placebos, a.power_target, a.unit, a.donor_scale) for s in range(a.seeds)]) for r in rs]
     r = pd.DataFrame(rows)
     print(f"selection study: {'250 metro areas' if a.unit == 'cbsa' else '51 states'}, two cells, {a.seeds} panels, {HISTORY} days of history, the {POWER_DESIGNS} best designs sized "
           f"for {a.power_target:.0%} of placebo windows")

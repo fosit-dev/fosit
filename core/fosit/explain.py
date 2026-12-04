@@ -290,13 +290,16 @@ def too_large_note(too_large: dict | None, names: dict | None = None) -> str | N
             f"Together they have {too_large['share']:.0%} of your sales. The result does not show how the ads work there.")
 
 
-def season_note(season: dict | None, kpi: str = "orders", design: str = "geo_cells") -> str | None:
+def season_note(season: dict | None, kpi: str = "orders", design: str = "geo_cells", donor_scale: str | None = None) -> str | None:
     """§10.2, §5.7: what a season in the test's weeks does to the planning figures, in plain words. None when there is
     nothing to say: the test's weeks looked like the weeks before them a year ago, or the file cannot tell and the
-    test is not in the year-end holidays."""
+    test is not in the year-end holidays.
+
+    donor_scale: the plan's method.donor_scale, or the planner's answer. A geo-cells twin on control markets as they
+    are moves with a season (§5.7), and the note says so; with the markets at the cell's level it does not (§4.6)."""
     s = season or {}
     idx = s.get("index") or None          # an index of 0 (no sales in those weeks last year) says nothing usable
-    geo = design == "geo_cells"
+    geo = design == "geo_cells" and donor_scale != "cell_level"
     if idx is not None and s.get("notable"):
         up = idx > 1
         change = f"{abs(idx - 1):.0%} {'higher' if up else 'lower'}"
@@ -308,7 +311,7 @@ def season_note(season: dict | None, kpi: str = "orders", design: str = "geo_cel
                      f"{abs(idx - 1):.0%} {'higher' if up else 'lower'} than shown.")
         out = (f"A year ago, sales in the weeks of the test were {change} than in the 4 weeks that match the end of your file. "
                f"The money figures here use your last 4 weeks of sales. {money}")
-        if geo:         # §5.7: the geo-cells estimate moves with a market-wide change that the history does not have
+        if geo:         # §5.7: on raw control markets the estimate moves with a market-wide change that the history does not have
             out += f" A {'rise' if up else 'fall'} in all markets during the test can also move the result {'up' if up else 'down'} a little."
         return out
     if idx is None and s.get("holiday"):
@@ -493,7 +496,8 @@ def _base(c: dict, kind: str, level: str, names: dict | None) -> dict:
 
 
 def season_from(c: dict, appendix: dict | None) -> str | None:
-    return season_note((appendix or {}).get("season"), c["kpi"]["primary"], c.get("design", {}).get("type", "geo_cells"))
+    return season_note((appendix or {}).get("season"), c["kpi"]["primary"], c.get("design", {}).get("type", "geo_cells"),
+                       c["method"].get("donor_scale"))
 
 
 def too_large_from(appendix: dict | None, names: dict | None) -> str | None:

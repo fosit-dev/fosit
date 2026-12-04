@@ -11,7 +11,7 @@ import { buildCommitment, lockPlan, randomSchedule, scheduleRows, type LockedPla
 import { readLink } from "../embed";
 import { ShareBar, Timeline, WhyNote, type TimelinePart } from "../components/Visuals";
 import { tech, type Segment } from "../lib/words";
-import { budgets, crossoverSetup, isCrossover, isHoldout, isOneCampaign, preDays, type PlanState } from "./state";
+import { budgets, crossoverSetup, isCrossover, isHoldout, isOneCampaign, preDays, searchKey, type PlanState } from "./state";
 import { curveFor, detectableIcpa } from "./StepFind";
 
 type Props = { s: PlanState; set: (p: Partial<PlanState>) => void; onRead?: (plan: LockedPlan) => void };
@@ -39,20 +39,26 @@ export function StepLock({ s, set, onRead }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const { level } = useLevel();
-  const d = s.result && s.chosen != null ? s.result.designs[s.chosen] : null;
+  // A search result belongs to the settings it was run with. After a change to them (test type, markets, sizes,
+  // dates) its designs must not be locked: the plan would mix one search with another plan's settings. A plan that
+  // is already locked stays on screen until it is unlocked.
+  const stale = !!s.result && s.resultKey !== searchKey(s) && !s.locked;
+  const d = !stale && s.result && s.chosen != null ? s.result.designs[s.chosen] : null;
   // Is the test in a different season from the last 4 weeks of sales, which the money figures use (METHODOLOGY §10.2)?
   const [season, setSeason] = useState<Season | null>(null);
   const designType = isCrossover(s) ? "crossover" : isHoldout(s) ? "national_holdout" : "geo_cells";
   const hasDesign = d != null;
+  const donorScale = s.result?.donor_scale ?? null;      // the twin the plan will lock (METHODOLOGY §4.6)
   useEffect(() => {
     let live = true;
     setSeason(null);
     if (hasDesign && s.testStart) {
-      callPython<Season>("season_check", { test_start: s.testStart, test_days: s.duration, kpi: s.primaryKpi, design: designType })
+      callPython<Season>("season_check", { test_start: s.testStart, test_days: s.duration, kpi: s.primaryKpi, design: designType, donor_scale: donorScale })
         .then((x) => { if (live) setSeason(x); }).catch(() => undefined);
     }
     return () => { live = false; };
-  }, [hasDesign, s.testStart, s.duration, s.primaryKpi, designType]);
+  }, [hasDesign, s.testStart, s.duration, s.primaryKpi, designType, donorScale]);
+  if (stale) return <section className="card"><p>Your settings changed after the market search. Run the search again in the previous step, then lock the plan.</p></section>;
   if (!d || !s.data) return <section className="card"><p>Choose a design in the previous step first.</p></section>;
   const b = budgets(s);
   const order = s.coinFlip ?? d.cells.map((_, i) => i);
@@ -94,6 +100,7 @@ export function StepLock({ s, set, onRead }: Props) {
         labels: s.labels.map((l) => l.trim()), budgets: b,
         testStart: s.testStart, testDays: s.duration, cooldownDays: s.cooldown, preDays: preDays(s),
         design: d, designRank: s.chosen! + 1, candidatesSearched: s.result!.funnel.generated, fitPeriod: s.result!.fit_period,
+        donorScale: s.result!.donor_scale,
         designType: cross
           ? { type: "crossover", block_days: xs.blockDays, washout_days: xs.washoutDays, schedule: randomSchedule(s.duration / xs.blockDays), planning_half_life: xs.halfLife }
           : holdout ? { type: "national_holdout", ads_before_test: s.adsBeforeTest === "always_on" ? "always_on" : "off" } : { type: "geo_cells" },

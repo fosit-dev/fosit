@@ -87,5 +87,119 @@ class DonorScale(unittest.TestCase):
             self.assertTrue(lo <= truth[a["id"]]["true_incremental_orders"] <= hi)
 
 
+class OnForNewGeoCellsPlans(unittest.TestCase):
+    """§4.6: a new geo-cells plan is searched, sized, locked and read with one twin, and the planner says which."""
+
+    @classmethod
+    def setUpClass(cls):
+        import os
+        import sys
+        from fosit import api
+        from fosit.panel import load_kpi_history
+        cls.root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        sys.path.insert(0, os.path.join(cls.root, "validation"))
+        import calibration_study as study
+        cls.study, cls.api = study, api
+        cls.df = study.panel_for("state", 3)
+        cls.panel, _ = load_kpi_history(cls.df.to_csv(index=False))
+        cls.base = {"design": "geo_cells", "n_cells": 2, "pre_days": study.PRE, "durations": [28], "seed": 3,
+                    "budgets": [1e5, 1e5], "power_designs": 1, "placebos": 0, "n_candidates": 300, "fit_period": "day"}
+
+    def text(self, rel: str) -> str:
+        import os
+        with open(os.path.join(self.root, rel), encoding="utf-8") as f:
+            return f.read()
+
+    def find(self, **more):
+        self.api.load_history(self.df[self.df.date < self.study.TEST_START].to_csv(index=False), "state")
+        return self.api.find_designs({**self.base, **more})
+
+    def test_the_planner_says_which_twin_it_used(self):
+        self.assertEqual(self.api.DONOR_SCALE, "cell_level")                 # what a new plan asks for
+        on, off = self.find(donor_scale=self.api.DONOR_SCALE), self.find(donor_scale="none")
+        self.assertEqual(on["donor_scale"], "cell_level")
+        self.assertTrue(on["settings"]["selection"]["scale_donors"] and on["settings"]["power"]["scale_donors"])
+        self.assertIsNone(off["donor_scale"])
+        self.assertFalse(off["settings"]["selection"]["scale_donors"] or off["settings"]["power"]["scale_donors"])
+        # A caller that does not ask is a client from before §4.6: it cannot lock the field, so it gets the old twin.
+        plain = self.find()
+        self.assertIsNone(plain["donor_scale"])
+        self.assertEqual(plain["designs"], off["designs"])
+        self.assertNotEqual(plain["designs"], on["designs"])
+        # a holdout indexes its series (§13.3), whatever is asked
+        holdout = self.find(design="national_holdout", n_cells=1, budgets=[1e5], donor_scale="cell_level")
+        self.assertIsNone(holdout["donor_scale"])
+        self.assertFalse(holdout["settings"]["selection"]["scale_donors"] or holdout["settings"]["power"]["scale_donors"])
+        with self.assertRaises(ValueError):
+            self.find(donor_scale="per_capita")
+
+    def test_the_search_scores_the_twin_that_the_read_builds(self):
+        """The fit the search gates on, and the plan's fit limit comes from, is the fit of the twin in the read: the
+        same number when the plan locks what the planner used, another number when it does not."""
+        from fosit.read import run_read
+        for asked in ("cell_level", "none"):
+            found = self.find(donor_scale=asked)
+            d = found["designs"][0]
+            read = lambda scale: [c["kpis"]["orders"]["pre_fit_nrmse"] for c in run_read(
+                self.panel, self.study.commitment_for(d, 3, 0, None, donor_scale=scale), None, "2027-01-01")["cells"]]
+            np.testing.assert_allclose(read(found["donor_scale"]), d["pre_fit"], rtol=1e-9)
+            other = "cell_level" if found["donor_scale"] is None else None
+            self.assertFalse(np.allclose(read(other), d["pre_fit"], rtol=1e-6))
+
+    def test_the_planner_s_chart_draws_the_twin_that_was_scored(self):
+        from fosit.estimate import fit_error
+        found = self.find(donor_scale="cell_level")
+        d = found["designs"][0]
+        def errors(scale):
+            chart = self.api.design_chart(d["cells"], d["control"], "orders", self.study.PRE, 28, "geo_cells", scale)
+            n = chart["fit_end"]
+            return [fit_error((np.array(c["observed"]) - np.array(c["twin"]))[n:], float(np.mean(c["observed"][:n])))
+                    for c in chart["cells"]]
+        np.testing.assert_allclose(errors(found["donor_scale"]), d["fit"], rtol=1e-3)
+        self.assertFalse(np.allclose(errors(None), d["fit"], rtol=1e-3))
+        self.assertIn("donor_scale: s.result?.donor_scale ?? null", self.text("web/src/plan/StepFind.tsx"))
+
+    def test_the_app_the_skill_and_the_studies_ask_for_the_twin(self):
+        """The caller asks and the planner answers, so a client that cannot lock the field never gets a scaled search."""
+        text = self.text
+        wizard = text("web/src/plan/PlanWizard.tsx")
+        self.assertIn('...(isHoldout(s) ? {} : { donor_scale: "cell_level" })', wizard)
+        self.assertIn('if (!isCrossover(s) && !isHoldout(s) && result.donor_scale !== "cell_level")', wizard)    # an older engine
+        self.assertIn('if call.get("design") == "geo_cells" and getattr(api, "DONOR_SCALE", None):', text("skill/fosit/scripts/fosit_cli.py"))
+        for study in ("calibration_study", "stress_study", "selection_study", "sizing_study"):
+            self.assertIn('"donor_scale": donor_scale or api.DONOR_SCALE', text(f"validation/{study}.py"), study)
+
+    def test_a_search_result_is_not_locked_after_the_settings_changed(self):
+        lock = self.text("web/src/plan/StepLock.tsx")
+        self.assertIn("const stale = !!s.result && s.resultKey !== searchKey(s) && !s.locked;", lock)
+        self.assertIn("const d = !stale && s.result && s.chosen != null ? s.result.designs[s.chosen] : null;", lock)
+
+    def test_the_lock_copies_the_planner_s_twin_in_the_app_and_the_skill(self):
+        """One rule in three places: the plan gets method.donor_scale from the planner's result, for geo cells only."""
+        import json
+        text = self.text
+        self.assertIn("donorScale: s.result!.donor_scale", text("web/src/plan/StepLock.tsx"))
+        self.assertIn('p.donorScale === "cell_level" && (p.designType?.type ?? "geo_cells") === "geo_cells" ? { donor_scale: "cell_level" as const }',
+                      text("web/src/lib/plan.ts"))
+        self.assertIn('**({"donor_scale": "cell_level"} if work["result"].get("donor_scale") == "cell_level" and not holdout else {})',
+                      text("skill/fosit/scripts/fosit_cli.py"))
+        schema = json.loads(text("schema/locked_plan.schema.json"))
+        method = schema["properties"]["commitment"]["properties"]["method"]
+        self.assertEqual(method["properties"]["donor_scale"]["enum"], ["cell_level"])
+        self.assertNotIn("donor_scale", method["required"])                        # plans locked before stay valid
+        self.assertFalse(method["additionalProperties"])
+        design = self.find(donor_scale="cell_level")["designs"][0]
+        plan = self.study.commitment_for(design, 3, 40, None, donor_scale="cell_level")
+        self.assertEqual(plan["method"]["donor_scale"], "cell_level")
+        self.assertNotIn("donor_scale", self.study.commitment_for(design, 3, 40, None, True, "cell_level")["method"])
+
+    def test_the_shipped_examples_stay_as_they_were_locked(self):
+        import json
+        for name in ("two_vendor", "null_effect"):
+            plan = json.loads(self.text(f"examples/{name}/plan.fosit-plan.json"))
+            self.assertNotIn("donor_scale", plan["commitment"]["method"], name)
+        self.assertIn('"donor_scale": "none"', self.text("examples/generate_examples.py"))
+
+
 if __name__ == "__main__":
     unittest.main()

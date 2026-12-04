@@ -20,7 +20,11 @@ The GeoLift comparison covers the geo-cells estimator only. The other designs ar
 | `selection_study.py` | Is the planned sensitivity too good, because the design is picked and sized on the same weeks (§10.1)? Reads fresh data at the planned MDE with the design ranked first and with another sized design; `--power-target 0.9` shows what a planning margin buys; `--unit state` runs it on the 51 states |
 | `sizing_study.py` | When the planner cannot size a design (§10.1): how often that happens by length of sales history, and what a real read does with those plans (`--read`) |
 | `crossover_study.py` | Halves taking turns (§14.5): honesty with no effect, power and coverage at the planned lift, and what a wrong answer to "how long do the ads keep working?" does (`--half-life` above the planning half-life) |
-| `stress_study.py` | Geo cells when the test period is not like the history (§5.7): a holiday-style surge, a decline, and lasting level steps in a tenth of the markets. Paired by seed (one plan serves the base arm and every arm that changes only the test window), so 200 panels take minutes. `--coverage` calibrates the ranges; `--grid-scan` counts comparisons whose region reached the first grid's edge (§7.2); `--donor-scale cell_level` plans and reads with the candidate twin of §4.6 (so does `calibration_study.py`). Runs in CI on manual dispatch only |
+| `stress_study.py` | Geo cells when the test period is not like the history (§5.7): a holiday-style surge, a decline, and lasting level steps in a tenth of the markets. Paired by seed (one plan serves the base arm and every arm that changes only the test window), so 200 panels take minutes. `--coverage` calibrates the ranges; `--grid-scan` counts comparisons whose region reached the first grid's edge (§7.2). Runs in CI on manual dispatch only |
+
+Every geo-cells study plans as the app does: the market search, the sizing and the read use the twin of METHODOLOGY §4.6 (each control market at the cell's level), and the plan locks what the planner used. `--donor-scale none` on `calibration_study.py`, `stress_study.py`, `selection_study.py`, `sizing_study.py` and `early_read_study.py` runs the twin of plans locked before 2026-12-04 (control markets as they are) through the same steps.
+
+The GeoLift comparison itself runs on control markets as they are: that is the model the two tools share (§12).
 
 Run locally (needs R ≥ 4.1 with GeoLift installed):
 

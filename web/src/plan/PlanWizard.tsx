@@ -118,8 +118,13 @@ export function PlanWizard({ startWithSample, onRead }: { startWithSample: boole
           share_min: s.shareMin, share_max: s.shareMax, excluded: Object.keys(s.excluded), seed: s.seed,
           permutations: s.permutations, budgets: budgets(s), alpha: 0.1, fit_period: s.fitPeriod,
           design: isHoldout(s) ? "national_holdout" : "geo_cells",
+          // METHODOLOGY §4.6: a geo-cells plan asks for the twin with control markets at the cell's level
+          ...(isHoldout(s) ? {} : { donor_scale: "cell_level" }),
         },
       }, setProgress);
+      // The lock copies the planner's answer. An engine that does not confirm the twin is older than this page.
+      if (!isCrossover(s) && !isHoldout(s) && result.donor_scale !== "cell_level")
+        throw new Error("this page and its engine are from different versions. Reload the page and run the search again.");
       const firstGood = result.designs.length ? 0 : null;
       set({ result, resultKey: key, chosen: firstGood, locked: null, coinFlip: null, duration: s.durations.includes(s.duration) ? s.duration : s.durations[0] });
     } catch (e) {
