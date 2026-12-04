@@ -17,6 +17,7 @@ The GeoLift comparison covers the geo-cells estimator only. The other designs ar
 | File | What it checks |
 |---|---|
 | `calibration_study.py` | Coverage, false positives and power of geo cells, the national holdout and the vendor split, with or without placebo calibration and the weekly fit gate (METHODOLOGY §5.6, §9.3, §13) |
+| `sizing_study.py` | When the planner cannot size a design (§10.1): how often that happens by length of sales history, and what a real read does with those plans (`--read`) |
 | `crossover_study.py` | Halves taking turns (§14.5): honesty with no effect, power and coverage at the planned lift, and what a wrong answer to "how long do the ads keep working?" does (`--half-life` above the planning half-life) |
 | `stress_study.py` | Geo cells when the test period is not like the history (§5.7): a holiday-style surge, a decline, and lasting level steps in a tenth of the markets. Paired by seed (one plan serves the base arm and every arm that changes only the test window), so 200 panels take minutes. `--coverage` calibrates the ranges; `--grid-scan` counts comparisons whose region reached the first grid's edge (§7.2). Runs in CI on manual dispatch only |
 

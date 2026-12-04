@@ -55,6 +55,17 @@ def simulation_pre_days(cfg: PowerConfig, n_days: int, n_post: int) -> int:
     return max(56, min(cfg.pre_days, n_days - n_post - SPARE_DAYS))
 
 
+def unsized_note(sim_pre: int, plan_pre: int) -> str:
+    """What it means when no tested lift reaches the power target (§10.1, "When the planner cannot size a design").
+
+    With less history before each past window than the plan's own, the test in the simulation stops responding to larger
+    lifts, so the simulation often cannot size a test whose real read detects a 20% lift nearly every time."""
+    if sim_pre < plan_pre:
+        return (f"Not sized: the sales file leaves {sim_pre // 7} weeks of history before each past window, and the plan uses "
+                f"{plan_pre // 7}. With that little, this check often fails where the real test would not. Add sales history.")
+    return f"Above {COARSE_EFFECTS[-1]:.0%}: not detectable with this design."
+
+
 def calibration_flag(false_positives: int, windows: int, alpha: float, level: float = 0.05) -> bool:
     """True if this many false positives would be surprising for a calibrated test (one-sided binomial test, §10.1 step 7)."""
     if windows == 0 or false_positives == 0:
@@ -205,9 +216,10 @@ class PowerSimulator:
                 lo, hi = (mid, hi) if points[mid] < cfg.power_target else (lo, mid)
             mde = hi
         y_recent = self.panel.kpis[cfg.kpi][self.panel.rows(cell), -BASELINE_DAYS:].sum(axis=0).mean()
+        sim_pre = simulation_pre_days(cfg, self.panel.n_days, test_days + cfg.cooldown_days)
         return {
             "test_days": test_days,
-            "pre_days": simulation_pre_days(cfg, self.panel.n_days, test_days + cfg.cooldown_days),
+            "pre_days": sim_pre,
             "windows": len(windows),
             "placebo_quantile": q or None,
             "points": [{"effect": k, "power": v} for k, v in sorted(points.items())],
@@ -217,7 +229,9 @@ class PowerSimulator:
             "calibration_flag": calibration_flag(round(points[0.0] * len(windows)), len(windows), cfg.alpha),
             "baseline_daily": float(y_recent),
             "baseline_test_total": float(y_recent * test_days),
-            "note": "" if mde is not None else f"Above {COARSE_EFFECTS[-1]:.0%}: not detectable with this design.",
+            # §10.1: an unsized design on a short sales file says little about the real test
+            "history_short": mde is None and sim_pre < cfg.pre_days,
+            "note": "" if mde is not None else unsized_note(sim_pre, cfg.pre_days),
         }
 
     def run(self, progress=None) -> list[dict]:

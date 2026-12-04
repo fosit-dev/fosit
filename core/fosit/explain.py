@@ -554,6 +554,7 @@ def designs_payload(found: dict, labels: list, budgets: list, currency: str, kpi
         for k, pc in enumerate((d.get("power") or {}).get("cells", [])):
             sens.append({"label": labels[k] if k < len(labels) else f"Cell {k + 1}", "budget": budgets[k] if k < len(budgets) else None,
                          "curves": [{"test_days": cv["test_days"], "mde": cv.get("mde"), "mde_range": cv.get("mde_range"),
+                                     "history_short": bool(cv.get("history_short")),
                                      "detectable_icpa": (cv.get("money") or {}).get("detectable_icpa"),
                                      "baseline_test_total": cv.get("baseline_test_total"), "points": cv.get("points") or []}
                                     for cv in pc["curves"]]})

@@ -158,6 +158,8 @@ function DesignCard({ d, rank, s, set, chosen }: { d: DesignResult; rank: number
   const mde = worstMde(d, s.duration);
   const range = worstCurve(d, s.duration)?.mde_range ?? null;
   const windowsUsed = worstCurve(d, s.duration)?.windows ?? 0;
+  // §10.1: no number, and the simulation had less history than the plan uses: that says little about the real test
+  const shortHistory = d.cells.some((_, i) => { const cv = curveFor(d, i, s.duration); return cv != null && cv.mde == null && !!cv.history_short; });
   const det = d.cells.map((_, i) => detectableValue(curveFor(d, i, s.duration), b[i], s.primaryKpi));
   const holdout = isHoldout(s);
   const cross = isCrossover(s);
@@ -198,9 +200,17 @@ function DesignCard({ d, rank, s, set, chosen }: { d: DesignResult; rank: number
               ? full
                 ? <>Can detect a lift of <span style={{ color: "var(--accent)" }}>{pct(mde)}</span> or more {where}</>
                 : <>This test can see the ads if they raise sales by <span style={{ color: "var(--accent)" }}>{pct(mde)}</span> or more {where}</>
-              : tech(level, "This test can see only a very large effect: more than 50% extra sales", "Can't reliably detect lifts under 50% with this design")}
+              : shortHistory
+                ? tech(level, "FOSIT cannot size this test: the sales file is too short for the check", "Not sized: too little history before each past window")
+                : tech(level, "This test can see only a very large effect: more than 50% extra sales", "Can't reliably detect lifts under 50% with this design")}
             {" "}({weeks(s.duration)} test)<InfoTip term="mde" />
           </p>
+          {mde == null && shortHistory && (
+            <p className="small muted" style={{ margin: "0 0 6px" }}>
+              A real test is often much more sensitive than this check can show. Upload 26 weeks of sales or more to get a number.
+              {full ? " In FOSIT's tests, plans like this one still found a 20% lift 94 to 100 times in 100 (METHODOLOGY §10.1)." : ""}
+            </p>
+          )}
           {mde != null && range && (
             <p className="small muted" style={{ margin: "0 0 6px" }}>
               {full

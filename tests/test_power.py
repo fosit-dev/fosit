@@ -36,6 +36,25 @@ class Power(unittest.TestCase):
     def test_money_without_mde(self):
         self.assertIsNone(W.money({"mde": None}, 1000)["detectable_icpa"])
 
+    def test_an_unsized_design_on_a_short_file_says_so(self):
+        """§10.1: with less history before each past window than the plan uses, "no tested lift reaches the target" is
+        often a limit of the simulation, not of the test. The curve and its note must say which case it is."""
+        self.assertIn("Not sized", W.unsized_note(56, 126))
+        self.assertIn("8 weeks", W.unsized_note(56, 126))
+        self.assertIn("18", W.unsized_note(56, 126))
+        self.assertTrue(W.unsized_note(126, 126).startswith("Above 50%"))
+        df, _ = synthetic.make_panel(n_geos=40, n_days=126, seed=3)
+        panel, _ = load_kpi_history(df.to_csv(index=False))
+        cell = [f"G{i:04d}" for i in range(0, 20, 4)]
+        control = [g for g in panel.geos if g not in cell]
+        cfg = W.PowerConfig(pre_days=126, durations=(28,), adaptive_pre=True)
+        curve = W.PowerSimulator(panel, [cell], control, cfg).run()[0]["curves"][0]
+        self.assertEqual(curve["pre_days"], 56)                                 # the file leaves 8 weeks before each window
+        self.assertEqual(curve["history_short"], curve["mde"] is None)          # short here, so every unsized curve is flagged
+        self.assertEqual(curve["note"] == "", curve["mde"] is not None)
+        if curve["mde"] is None:
+            self.assertIn("Not sized", curve["note"])
+
     def test_season_of_the_test_weeks(self):
         """§10.2: the money figures use the last 28 days. With a year of history FOSIT measures the season; without it, it
         can only say that the test is in the year-end holidays."""

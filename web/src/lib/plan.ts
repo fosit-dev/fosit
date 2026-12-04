@@ -19,6 +19,8 @@ export type PowerCurve = {
   calibration_flag?: boolean;
   baseline_daily?: number;
   baseline_test_total?: number;
+  /** True when the design could not be sized and the simulation had less history than the plan uses (§10.1): the real test is often far more sensitive. */
+  history_short?: boolean;
   note: string;
   money?: { mde_units: number | null; detectable_icpa: number | null; detectable_iroas: number | null };
 };

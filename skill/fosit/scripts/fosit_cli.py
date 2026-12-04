@@ -349,7 +349,8 @@ def cmd_plan(a) -> None:
                     flag = " ⚠ fake lifts in past data" if cv.get("calibration_flag") else ""
                     lo, hi = cv.get("mde_range") or (None, None)        # METHODOLOGY §10.1 step 6
                     likely = "" if lo is None else f" ({pct(lo)} to {pct(hi)})" if hi is not None else f" ({pct(lo)} or more)"
-                    cells.append(f"{pct(cv['mde']) + likely if cv['mde'] else '>50%'} / {money(icpa, a.currency)}{flag}")
+                    unsized = "not sized (sales history too short)" if cv.get("history_short") else ">50%"     # §10.1
+                    cells.append(f"{pct(cv['mde']) + likely if cv['mde'] else unsized} / {money(icpa, a.currency)}{flag}")
                 rows.append(f"| {days // 7} weeks | " + " | ".join(cells) + " |")
             lines += ["", *rows]
         else:

@@ -859,7 +859,7 @@ function designsPage() {
           const c = s.curves[li];
           const effect = c.baseline_test_total ? (orders ? (s.budget / v) / c.baseline_test_total : (s.budget * v) / c.baseline_test_total) : null;
           const p = effect != null ? interp(c.points, effect) : null;
-          return el("td", {}, `lift ${fin(c.mde) ? pct(c.mde) : "> 50%"}`, el("br"),
+          return el("td", {}, fin(c.mde) ? `lift ${pct(c.mde)}` : c.history_short ? "not sized (sales history too short)" : "lift > 50%", el("br"),
             p != null ? el("span", { class: "pill " + (p >= 0.8 ? "good" : p >= 0.5 ? "warn" : "bad") }, `${pct(p, 0)} chance`) : el("span", { class: "tiny" }, "not simulated"));
         })))))) : el("p", { class: "tiny" }, "Not simulated. FOSIT simulates only the top designs.");
       return card(`Design ${k + 1}${k === 0 ? " (best fit)" : ""}`, `Fit error ${d.fit.map((f) => pct(f)).join(", ")} · balance gap ${pct(d.balance_score)}`, bar, legend, table);
