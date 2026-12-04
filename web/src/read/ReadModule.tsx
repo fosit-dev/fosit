@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { InfoTip } from "../components/InfoTip";
 import { IssueList, type Issue } from "../components/Issues";
 import { APP_VERSION } from "../config";
+import { BUILT_CORE_SHA256 } from "../lib/core";
 import { pretty, todayUtc } from "../lib/dates";
 import { diffPlans, type Change } from "../lib/diff";
 import { downloadBlob, downloadText, slug } from "../lib/download";
@@ -154,7 +155,8 @@ export function ReadModule({ initialPlan }: { initialPlan?: LockedPlan | null } 
     return {
       fosit_analysis_version: "1.0",
       generated_at: new Date().toISOString(),
-      tool: { name: "FOSIT", version: APP_VERSION, core_sha256: core.sha256 ?? null },
+      // the engine that ran is the one this page was built with (the worker checks the file it loads)
+      tool: { name: "FOSIT", version: APP_VERSION, core_sha256: BUILT_CORE_SHA256 || core.sha256 || null },
       plan,
       plan_check: { recomputed: v?.recomputed, self_consistent: v?.selfConsistent, anchor_provided: anchor.replace(/\s+/g, "") || null, matches_anchor: v?.matchesAnchor, changes },
       inputs: { kpi_history: kpi && { file: kpi.fileName, sha256: kpi.sha256 }, spend_delivery: spend && { file: spend.fileName, sha256: spend.sha256 } },

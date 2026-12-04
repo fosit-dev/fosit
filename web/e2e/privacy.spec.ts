@@ -70,4 +70,16 @@ test("Plan flow keeps user data in the browser and produces a verifiable locked 
   // and the Content-Security-Policy would stop a cross-origin request even if code tried one
   const blocked = await page.evaluate(() => fetch("https://example.com/").then(() => false, () => true));
   expect(blocked).toBe(true);
+
+  // --- a plan records the engine that planned it ---
+  const manifest = await page.evaluate(() => fetch("./fosit-core.json").then((r) => r.json()));
+  expect(plan.commitment.tool.core_sha256).toBe(manifest.sha256);
+  // If the site was updated while the page was open, its manifest names another engine: the lock refuses.
+  await page.getByRole("button", { name: "Unlock and edit" }).click();
+  await page.route("**/fosit-core.json", (route) =>
+    route.fulfill({ json: { version: manifest.version, sha256: "0".repeat(64), geo_mapping_sha256: manifest.geo_mapping_sha256 } }));
+  for (const box of await page.getByRole("checkbox").all()) await box.check();
+  await page.getByRole("button", { name: "Lock plan" }).click();
+  await expect(page.getByText(/FOSIT was updated\. Reload the page\./)).toBeVisible();
+  await expect(page.getByTestId("plan-hash")).toHaveCount(0);
 });

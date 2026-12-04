@@ -1,5 +1,5 @@
 // Promise-based client for the Python worker. One worker per page; calls are queued by the worker.
-import type { Progress, WorkerRequest, WorkerResponse } from "./protocol";
+import { NOT_STARTED, type Progress, type WorkerRequest, type WorkerResponse } from "./protocol";
 
 type Pending = { resolve: (v: any) => void; reject: (e: Error) => void; onProgress?: (p: Progress) => void };
 
@@ -12,8 +12,20 @@ let initPromise: Promise<void> | null = null;
 
 function ensureWorker(): Worker {
   if (worker) return worker;
-  worker = new Worker(new URL("./pyworker.ts", import.meta.url), { type: "module" });
-  worker.onmessage = (e: MessageEvent<WorkerResponse>) => {
+  const w = new Worker(new URL("./pyworker.ts", import.meta.url), { type: "module" });
+  worker = w;
+  let started = false;
+  // A worker that never sent a message and reports an error did not load: after a site update its script is gone.
+  // Without this, every call would wait for ever.
+  w.onerror = () => {
+    if (started || worker !== w) return;
+    worker = null;
+    initPromise = null;
+    pending.forEach((p) => p.reject(new Error(NOT_STARTED)));
+    pending.clear();
+  };
+  w.onmessage = (e: MessageEvent<WorkerResponse>) => {
+    started = true;
     const msg = e.data;
     if (msg.type === "status") {
       lastStatus = msg.message;
@@ -29,7 +41,7 @@ function ensureWorker(): Worker {
       else p.reject(new Error(msg.message));
     }
   };
-  return worker;
+  return w;
 }
 
 type WithoutId<T> = T extends unknown ? Omit<T, "id"> : never;

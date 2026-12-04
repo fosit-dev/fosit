@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { InfoTip } from "../components/InfoTip";
 import { APP_VERSION } from "../config";
+import { coreManifest } from "../lib/core";
 import { addDays, pretty } from "../lib/dates";
 import { downloadBlob, downloadText, slug } from "../lib/download";
 import { useLevel } from "../lib/level";
@@ -15,8 +16,6 @@ import { budgets, crossoverSetup, isCrossover, isHoldout, isOneCampaign, preDays
 import { curveFor, detectableIcpa } from "./StepFind";
 
 type Props = { s: PlanState; set: (p: Partial<PlanState>) => void; onRead?: (plan: LockedPlan) => void };
-
-type CoreManifest = { version: string; sha256: string; geo_mapping_sha256: string };
 
 const MAPPING_NAMES = {
   cbsa: "Census 2020 ZCTA-county + OMB July 2023 CBSA delineation (FOSIT geo_data)",
@@ -87,7 +86,7 @@ export function StepLock({ s, set, onRead }: Props) {
   const lock = async () => {
     setError(null);
     try {
-      const core: CoreManifest = await fetch(new URL("./fosit-core.json", document.baseURI)).then((r) => r.json());
+      const core = await coreManifest();       // the engine this page was built with, or an error that asks for a reload
       const data = s.data!;
       const mappingName = s.geoUnit === "custom" ? data.mappingName ?? "Custom market IDs as provided (no ZIP mapping file)" : MAPPING_NAMES[s.geoUnit];
       const mappingSha = s.geoUnit === "custom"
