@@ -1,6 +1,6 @@
 # Pre-registration: lock the plan before the money moves
 
-**Status:** implemented in FOSIT 0.1.0 (pre-release); one independent review so far ([REVIEW.md](REVIEW.md)).
+**Status:** implemented in FOSIT 0.2.0 (pre-release); one independent review so far ([REVIEW.md](REVIEW.md)).
 
 > **In plain English:** Before the campaign starts, everyone agrees in writing on which markets get which ads, what we'll measure, when, and how. FOSIT turns that agreement into a file plus a short fingerprint (a "hash"). Send the fingerprint to the advertiser and every vendor **before launch**. When results come in, FOSIT checks that the plan wasn't touched. If anyone moved a market or a date, it shows.
 
@@ -21,6 +21,12 @@ Everything in the plan's `commitment` block ([SCHEMA.md §6](SCHEMA.md#6-locked-
 - The decision rule (primary metric, target iCPA or break-even iROAS)
 - Vendor targetability confirmations
 - A fingerprint of the historical data the plan was built from
+
+A plan can also lock what the test changes in its markets (`design.intervention`: more spend, less spend, a pause, a new approach), with the usual spend and, for a test that lowers the spend, the largest drop in sales that the business accepts ([METHODOLOGY §21](METHODOLOGY.md#21-tests-that-change-the-spend-more-less-a-pause-a-new-approach)).
+
+**Household tests** (a household holdout, ghost bidding) lock a plan of their own ([SCHEMA.md §8](SCHEMA.md#8-household-tests)): the kind of test, the share of households with no ads, the dates, the comparison that gives the verdict, α, the meaningful effect, the sizing, the segments named before the test, and the vendor's confirmation that it can keep the control group without the ads. It is hashed and checked in the same way.
+
+**What a result is without a locked plan.** FOSIT can read a household test with no plan, and markets that already differed ([METHODOLOGY §22](METHODOLOGY.md#22-look-back-markets-that-already-differed)). Such a result is graded **a direction at most**, whatever its range says, and the report says why ([§19](METHODOLOGY.md#19-evidence-grades-firm-a-direction-only-or-only-noise)). The same holds when a plan file does not match the fingerprint that was sent before the test. Only a plan that was locked first can give a firm result.
 
 **Not locked:** the `appendix` (fit, balance, MDE, power curves, share of national sales). It's informative but doesn't change how results are computed. You can remove it before sending the plan to vendors if you'd rather not share sales shares. The hash stays the same.
 

@@ -461,9 +461,9 @@ def leakage(spend, half_a: set, half_b: set, schedule: str, test_start: str, blo
             "share": {"dark_half": float(rows.loc[dark, "impressions"].sum() / total)}}
 
 
-def run_read_crossover(panel: Panel, c: dict, spend, today: str, plan_hash: str = "") -> dict:
+def run_read_crossover(panel: Panel, c: dict, spend, today: str, plan_hash: str = "", plan_ok: bool | None = None) -> dict:
     """The Read module for a crossover plan: same result shape as a geo read (one cell, no head-to-head)."""
-    from .read import (MIN_PRE_DAYS, _clean, basis_check, business_metrics, early, history_check, history_start, is_interim,
+    from .read import (MIN_PRE_DAYS, _clean, basis_check, ceilings, business_metrics, early, history_check, history_start, is_interim,
                        meaningful_effect, results_csv, target_unused, verdict)
 
     d = c["dates"]
@@ -496,9 +496,10 @@ def run_read_crossover(panel: Panel, c: dict, spend, today: str, plan_hash: str 
     kpis = [k for k in [c["kpi"]["primary"], *c["kpi"].get("secondary", [])] if k in panel.kpis]
     spend_total = spend.spend_by_cell().get(cell["id"]) if spend else None
     kpi_out, ests = {}, {}
+    from . import evidence
     try:
         for kpi in kpis:
-            ests[kpi] = estimate_crossover(panel, kpi, half_a, half_b, c, levels, end)
+            ests[kpi] = estimate_crossover(panel, kpi, half_a, half_b, c, sorted(set(levels) | {evidence.DIRECTIONAL_LEVEL}), end)
     except ValueError as e:
         return {"ok": False, "errors": [str(e)]}
     thresholds = c["thresholds"]
@@ -525,12 +526,14 @@ def run_read_crossover(panel: Panel, c: dict, spend, today: str, plan_hash: str 
     v, why = verdict(pest, decision_level, meaningful, True, target_unused(dec, basis_kind))
     v, why, provisional = early(v, why, interim, d["test_end"])
     leak = leakage(spend, set(half_a), set(half_b), design["schedule"], d["test_start"], int(design["block_days"])) if spend else None
+    ev = evidence.grade(v, pest.incremental_interval(evidence.DIRECTIONAL_LEVEL), interim=interim,
+                        ceiling_reasons=ceilings(c, plan_ok))                                       # §19
     cells_out = [{"id": cell["id"], "label": cell["label"], "budget": float(cell["budget"]), "spend": spend_total,
                   "n_geos": len(half_a) + len(half_b), "kpis": kpi_out, "verdict": v, "verdict_reason": why,
                   "meaningful_effect": meaningful, "meaningful_basis": basis, "meaningful_basis_kind": basis_kind,
                   "fit_checks": [{"kpi": k, "nrmse": e.pre_noise, "limit": kpi_out[k]["pre_fit_limit"], "ok": kpi_out[k]["pre_fit_ok"],
                                   "period": "block"} for k, e in ests.items()],
-                  "leakage": leak, **provisional}]
+                  "leakage": leak, "evidence": ev, **provisional}]
     checks = _checks(c, cells_out, spend, interim, end, pest, thresholds, late_days)
     hist = history_check(d, pre_start, pre_missing)
     if hist:
@@ -543,6 +546,7 @@ def run_read_crossover(panel: Panel, c: dict, spend, today: str, plan_hash: str 
                          "end": end.strftime("%Y-%m-%d"), "planned_end": d["test_end"], "days": pest.test_days,
                          "test_days": pest.test_days},
               "alpha": alpha, "decision_level": decision_level, "levels": list(levels),
+              "change": "launch", "directional_level": evidence.DIRECTIONAL_LEVEL,
               "permutations": {"kind": "randomization", "n": pest.schedules_tested},
               "primary_kpi": primary, "primary_metric": dec["primary_metric"], "cells": cells_out, "head_to_head": [],
               "checks": checks,

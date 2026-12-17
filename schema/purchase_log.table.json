@@ -1,0 +1,12 @@
+{
+  "$comment": "Frictionless Table Schema v1.",
+  "name": "purchase_log",
+  "title": "Household test: purchase log",
+  "description": "Level 3 data, with exposure_log: one row for each purchase that is matched to a household.",
+  "fields": [
+    {"name": "household_id", "type": "string", "constraints": {"required": true}},
+    {"name": "date", "type": "date", "format": "%Y-%m-%d", "constraints": {"required": true}},
+    {"name": "revenue", "type": "number"}
+  ],
+  "missingValues": [""]
+}

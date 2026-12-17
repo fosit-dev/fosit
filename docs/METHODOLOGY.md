@@ -1,6 +1,6 @@
 # FOSIT Methodology
 
-**Status:** describes the code in this repository (FOSIT 0.1.0, pre-release). Implemented and tested on synthetic data with a known truth. **One independent review so far** (December 2026, on synthetic data; [REVIEW.md](REVIEW.md)); the changes made after it have not been reviewed again. Every number FOSIT shows links back to a section of this file, and §15 lists the known limitations.
+**Status:** describes the code in this repository (FOSIT 0.2.0, pre-release). Implemented and tested on synthetic data with a known truth. **One independent review so far** (December 2026, on synthetic data; [REVIEW.md](REVIEW.md)); the changes made after it have not been reviewed again. Every number FOSIT shows links back to a section of this file, and §15 lists the known limitations.
 
 **Who this is for:** each section opens with a short **In plain English** summary for marketers and finance teams, followed by the exact method for analysts and reviewers. You never need the second part to run a test. It's there so anyone can check our work.
 
@@ -25,6 +25,13 @@
 15. [Known limitations](#15-known-limitations)
 16. [Defaults reference](#16-defaults-reference)
 17. [References](#17-references)
+18. [Exploration: find the test that fits](#18-exploration-find-the-test-that-fits)
+19. [Evidence grades: firm, a direction only, or only noise](#19-evidence-grades-firm-a-direction-only-or-only-noise)
+20. [Household tests: random holdout and ghost bidding](#20-household-tests-random-holdout-and-ghost-bidding)
+21. [Tests that change the spend: more, less, a pause, a new approach](#21-tests-that-change-the-spend-more-less-a-pause-a-new-approach)
+22. [Look back: markets that already differed](#22-look-back-markets-that-already-differed)
+
+Sections 18 to 22 were added after the first review. The numbers of sections 1 to 17 did not change.
 
 ---
 
@@ -849,7 +856,13 @@ The shipped example `examples/crossover_small` (about 100 orders a day, lift 1.5
 - **Short histories:** under 8 weeks of pre-period, fit and power estimates are unreliable. FOSIT warns but doesn't block.
 - **The planned MDE is too good on a long sales history (geo cells, §10.1).** On 32 weeks of history, a real test detected a lift equal to the planned MDE of the design the planner puts first 65.8% ± 2.4 of the time (two cells, 400 synthetic panels), against the 80% the plan promises; for plans locked before 2026-12-04 the figure was 71.0% ± 2.3. So a true lift of the planned size is found about two times in three, not four in five. The main cause is the ranking: the planner sizes five designs and puts the smallest planned MDE first. On an 18-week history plans are cautious instead. A planning margin and a ranking that prefers fit among near-equal MDEs are open decisions; neither is built.
 - **A season inside the test window (geo cells locked before 2026-12-04, §5.7).** In a plan without `method.donor_scale`, a market-wide rise or fall in sales during the test that the history does not have (a holiday peak, a sale, a slump) moves the estimate by about one twentieth of that change, in its direction: with sales about 23% above normal over the read, about 1.3% of the cell's sales. False positives and coverage hold; the best estimate of a small lift is what moves. A new plan brings each control market to the cell's level (§4.6), and the same surge then moved the estimate by −0.06% ± 0.11 of sales. That figure rests on synthetic panels with one surge shape and its mirror image. A change that hits only some markets is not removed by either twin; it is what the external-shocks check asks about.
-- **Out of scope for v1:** household-level holdouts, time-series-only reads without controls (for example, a past campaign that ran nationwide with no market held out), MMM (see README roadmap).
+- **Out of scope for v1:** time-series-only reads without controls (for example, a past campaign that ran nationwide with no market held out), MMM (see README roadmap).
+- **Household tests rest on the vendor (§20).** FOSIT does not make the split and cannot see how it was made, how purchases are matched to households, or how ghost ads are logged. It checks the group sizes and the share of households with an ad opportunity, and nothing else. A split that is not random, or a match that works better in one group, gives a wrong result that looks clean. People who see the ads on a device that is not matched to their household count as not reached, which pushes the effect toward zero.
+- **Ghost bidding assumes that the ghost log marks the households that real ads would reach (§20.3).** If the vendor logs ghost ads by another rule than it serves real ads, the comparison of households with an ad opportunity is biased, in a direction FOSIT cannot know. The whole-group comparison is always shown beside it.
+- **A direction is not proof (§19).** With no real effect, about 1 test in 10 points up and 1 in 10 points down. Several results read together point somewhere by chance more often than that. The 80% range of the national holdout and of the crossover was not simulated on its own.
+- **Spend-change tests take the usual spend on trust (§21.2).** The change in spend is the spend file minus a number that the advertiser states in the plan. FOSIT cannot see if the usual ads in control markets changed during the test.
+- **A look back cannot be made fair after the fact (§22).** The markets were not chosen at random or for balance, and the reason they got the ads can be linked to their sales. Its result is a direction at most, and can be wrong in ways no check shows.
+- **The interview's rules are judgment, not measurement (§18).** The sizes at which a test with markets gives a firm result or a direction are round numbers from §9.3 and §14.1. The planner's sizing for the person's own sales (§10) is the real answer and can differ.
 - **National holdout:** the effect is measured in the holdout and applied to the campaign markets, which assumes the ads would have worked the same way there (§13.4).
 - **Crossover carryover (§14.3, §14.5).** Halves taking turns assumes that the ads' effect fades within days. Even then, its estimate of extra orders is about 20% low (2-week blocks); if the effect lasts longer than assumed, the estimate falls further, the range can miss the truth, and "no detectable lift" can be wrong. The low end of the range held in simulation. The read states the assumed half-life with every result, and shows how low the number reads for four fade times, but does not correct for it.
 - **Evidence is synthetic, and the GeoLift check is narrow.** Coverage, power and bias figures come from simulations on synthetic data with a known truth. The GeoLift comparison (§12) covers the geo-cells estimator only, with matched settings and on control markets as they are; the step that brings control markets to the cell's level, the national holdout, vendor split, placebo calibration, weekly fit gate and crossover rest on FOSIT's own simulations (§4.6, §5.6, §9.3, §13, §14.5). One independent review has been completed, on synthetic data ([REVIEW.md](REVIEW.md)); the changes made after it have not been reviewed again, and no review has used real campaign data.
@@ -885,6 +898,14 @@ The shipped example `examples/crossover_small` (about 100 orders a day, lift 1.5
 | National holdout: holdout share | 10%–20% of national KPI (§13.2) | ✓ (holdout markets) |
 | National holdout: min holdout markets | 10 | ✓ (holdout markets) |
 | Crossover: blocks | 2 weeks (washout 3 days) or 4 weeks (washout 5 days), 8/12 or 6/8 blocks, balanced random schedule (§14) | ✓ (`design`) |
+| Evidence grade: the level of "a direction" | 80% range, two-sided; fixed in the code (§19) | Not in the plan: no plan can change it |
+| Household test: control share | 20% (sizing table: 10%, 20%, 30%, 50%) (§20.4) | ✓ (`design.control_share`) |
+| Household test: range | Newcombe hybrid score for the difference of two rates (§20.2) | ✓ (`method.interval`) |
+| Household test: purchases needed | 30 buyers in each group, or a warning; 10, or no result (§20.5) | Fixed in the code |
+| Household test: broken split | Group sizes against the plan, p < 0.001 (§20.5) | Fixed in the code |
+| Ghost bidding: ad opportunities | Shares within 2% (relative), or a warning; within 5%, or the whole groups are compared (§20.5) | Fixed in the code |
+| Spend-change test: limit for a cut | `max_drop`, a share of expected sales; without it the planned MDE, and the answer never says "safe" (§21.3) | ✓ (`design.intervention`) |
+| Look back: settings | The defaults of a geo-cells plan, fit limit 15%, up to 26 weeks of history (§22) | Not locked: a direction at most |
 | Crossover: fade assumption | Planning half-life 3 days (2-week blocks) or 7 days (4-week blocks); stated with every result, not used to correct the estimate (§14.3) | ✓ (`design.planning_half_life`) |
 
 ---
@@ -897,3 +918,253 @@ The shipped example `examples/crossover_small` (about 100 orders a day, lift 1.5
 - Chernozhukov, V., Wüthrich, K., & Zhu, Y. (2021). An exact and robust conformal inference method for counterfactual and synthetic controls. *JASA* 116(536).
 - Meta Open Source, GeoLift (R package). Used as the reference implementation for validation only.
 - Rundgren, A., Jordan, B., & Erdtman, S. (2020). RFC 8785: JSON Canonicalization Scheme (JCS) (used for plan hashing, see [PREREGISTRATION.md](PREREGISTRATION.md)).
+- Johnson, G. A., Lewis, R. A., & Nubbemeyer, E. I. (2017). Ghost ads: improving the economics of measuring online ad effectiveness. *Journal of Marketing Research* 54(6), 867–884. Basis of the comparison of households with an ad opportunity (§20.3).
+- Newcombe, R. G. (1998). Interval estimation for the difference between independent proportions: comparison of eleven methods. *Statistics in Medicine* 17(8), 873–890. Method 10 is the range of §20.2.
+- Wilson, E. B. (1927). Probable inference, the law of succession, and statistical inference. *JASA* 22(158), 209–212.
+
+---
+
+## 18. Exploration: find the test that fits
+
+> **In plain English:** Before any plan, FOSIT asks a few short questions: which decision the test is for, how large the business is, what the vendor can do, what leadership thinks, and what you think yourself. It then names the one test that fits, says what you can expect from it (a firm result, or a direction only), and says why the other tests cannot work. When no test fits, it says so and names the nearest one.
+
+Sections 18 to 22 were added on 2026-12-17. No outside reviewer has read them (see [REVIEW.md](REVIEW.md)). The designs of §20 and §21 (household holdout, ghost bidding, more spend, less spend, a pause, a new approach), the simple check of §21.4 and the limit of §21.3 follow an overview of test designs by Gili Avieli and Noam Leibovich. The statistics and any error in them are FOSIT's own.
+
+### 18.1 The questions
+
+Eleven questions, each with fixed answers (`core/fosit/explore.py`, `QUESTIONS`). The first four are enough for a first recommendation; each later answer can change it.
+
+| Question | What the rules use it for |
+|---|---|
+| Which decision is this test for? (prove, compare vendors, spend more, spend less, a new approach, which audiences, a past campaign) | The tests that answer that decision (§18.2) |
+| Orders on a normal day, in all markets | If a test with markets can see an effect (§9.3, §14.1) |
+| Where the sales come from (many markets, a few regions, one market) | If there are markets to compare |
+| Do the ads run now? (launch, everywhere, some markets, stopped) | Which kind of market test is possible (§13.1, §21, §22) |
+| What the vendor can do (target markets, hold out households, log ghost ads) | Which tests can be run at all |
+| Which sales data exists (by market, totals only, matched to households) | The same |
+| What the business accepts during the test (most markets off, 10% to 20% off, nothing off) | Tests that switch ads off |
+| How long the test can run | Tests that need many weeks (§14) |
+| What leadership thinks about this spend | The advice, and how strong the answer must be |
+| What the person thinks | The advice |
+| How strong the answer must be (a number finance can check, a direction, anything better than the vendor's report) | If a test that gives a direction only can be first |
+
+### 18.2 The rules
+
+The rules are fixed and written in the code; there is no model and no score that a person cannot read. For each of the ten tests FOSIT builds a short case:
+
+- **blocked**: a fact that makes the test impossible (one market only; the vendor cannot hold out households; no ads may go off and the test needs ads off; under about 100 orders a day for a test with markets). A blocked test is never recommended. It is listed with the reason.
+- **fits**: reasons for the test, each worth one to three points (it answers the decision directly, it is built for a business of this size, it needs no history).
+- **gives up** and **do first**: what the test costs and what must be checked before it starts.
+- **expect**: `firm` or `directional`. A look back (§22) is always `directional`. A test with markets at 100 to 400 orders a day is `directional` unless the budget is large for the sales.
+
+A test that does not answer the decision gets no points, whatever else fits. The recommendation is the open test with the most points. When the person needs a firm answer (leadership wants proof, or finance must check the number), tests that can give a firm result rank before tests that cannot. If the best test can give a direction only and the person needs a firm answer, FOSIT says so (`gap`) and names what closes the gap: budget, length, markets.
+
+`tests/test_explore.py` runs every combination of the first four answers (420) and checks that the recommended test is never a blocked one, and that a person with no recommendation gets a reason.
+
+### 18.3 What the opinions change, and what they do not
+
+Leadership's opinion and the person's own opinion change the **advice** and the **strength the answer must have**. They never change a threshold, a range or a verdict.
+
+- Leadership wants proof → lock a target in the plan (a cost per extra order, or a return), so the test can also say "does not pay".
+- Leadership wants to cut → the test must be able to show a drop; a spend-less test needs a locked limit (§21.3).
+- Leadership does not agree → agree on the decision rule before the test, and lock it.
+- The person is sure the ads work → write down now which result would change their mind. The plan's fingerprint keeps that promise.
+- The person doubts → a test with a locked target can end the question in both directions.
+
+### 18.4 When no test fits
+
+FOSIT does not invent a test. A campaign that ran in every market at the same time cannot be measured: nothing ran next to it (§15). A business with one market, a vendor that cannot hold out households, and nothing that may go off has no test today. In each case the answer names what is missing and the nearest test, with what stands in its way.
+
+---
+
+## 19. Evidence grades: firm, a direction only, or only noise
+
+> **In plain English:** Many honest tests do not end with proof. Some of them still point one way, and a business can use that, if it is told plainly what it is. FOSIT gives every result a grade. **Firm**: the plan's 90% range decides. **Direction only**: the 80% range points one way; with no real effect a test does this by chance about 1 time in 10. **Only noise**: nothing to read. A direction is never shown as proof.
+
+### 19.1 The rule
+
+Every result keeps its verdict (§8). The grade is added to it (`core/fosit/evidence.py`):
+
+| Grade | Rule |
+|---|---|
+| **Firm** | The verdict on the plan's $(1-\alpha)$ range is positive, negative or "no detectable lift"; the plan was locked before the test; no blocking check failed; nothing puts a ceiling on the result (below). |
+| **Direction only** | The verdict is inconclusive, and the **80% range** is entirely above zero ("points up") or entirely below zero ("points down"). **Or** the verdict is firm but the result has a ceiling. |
+| **Only noise** | The 80% range includes zero. |
+| *No grade* | An early read (§8) is shown as "too early to tell", and a result with a failed blocking check (a twin that did not fit, too few purchases) as "no result". The 80% range is not judged for either. |
+
+The 80% level is fixed in the code. A person cannot choose it after seeing the result, and a plan cannot lock another one. The 80% range is computed with the same method as the plan's range: the conformal inversion at α = 0.20 with its own placebo calibration (§5.2, §5.6) for tests with markets, the randomization test for a crossover (§14.3), and Newcombe's range for households (§20.2).
+
+**Ceilings.** A result can be a direction at most, whatever its range says, when the claim "this was set before the test" cannot be checked:
+
+- no plan was locked before the test (a look back, §22; a household test read with no plan);
+- the plan file was changed after it was locked, or does not match the fingerprint that was sent before the test (a read with no fingerprint given gets a warning, not a ceiling);
+- the two groups of a household test are not the sizes that the plan set, or the ghost log cannot be checked (§20.5);
+- a segment that the plan did not name (§20.8).
+
+A positive or negative result under a ceiling keeps its numbers and its side, and is worded "the numbers point to …", never "caused". A "no detectable lift" under a ceiling becomes "only noise": ruling out an effect of a useful size is a claim that only a locked plan can make.
+
+**Words.** Every direction carries the same three statements: it is not proof; how often chance alone gives it; use it to choose the next step, and do not show it as proof. "Only noise" says that the best estimate has no direction to read. The action for a direction never says "scale" or "cut": it says to keep the spend as it is and to run a longer or larger test. The action for a result under a ceiling is always the same: use it to choose the next step, and do not decide a budget on it alone.
+
+### 19.2 Evidence
+
+`validation/evidence_study.py` counts what the grade costs and what it adds, on synthetic data with a known truth. Geo cells: 2,000 panels as in `tests/test_recovery.py` (100 markets, one cell of 10, 4 weeks; conformal ranges with no placebo widening, which can only widen them). Households: 20,000 simulated tests for each case.
+
+| Case | Coverage of the 80% range | Coverage of the 90% range | No effect: points up | No effect: points down | Real effect: firm | Real effect: firm or a direction |
+|---|---|---|---|---|---|---|
+| Geo cells, true lift 10% | 81.7% | 91.1% | 8.7% | 10.2% | 43.1% | 64.6% |
+| Households 80,000 / 20,000, rate 2%, lift 10% | 79.8% | 89.8% | 10.1% | 9.9% | 53.7% | 68.0% |
+| Households 8,000 / 2,000, rate 4%, lift 25% | 79.9% | 89.9% | 9.8% | 10.3% | 59.3% | 73.1% |
+| Households 4,000 / 1,000, rate 1%, lift 50% | 80.5% | 90.5% | 9.7% | 10.0% | 30.2% | 48.3% |
+| Households 2,000 / 2,000, rate 0.5%, lift 100% | 80.2% | 90.2% | 9.8% | 10.2% | 58.1% | 71.5% |
+
+"Points up" counts every test whose 80% range is above zero, the firm ones included (about 5% of tests with no effect are "positive" on the 90% range). So with no effect about 1 test in 10 points up and about 1 in 10 points down, as the words say; about half of those are also firm, which is the plan's own error rate (§8). With a real effect of the size in the table, the grade turns 14 to 22 of every 100 tests from "inconclusive" into "points up".
+
+```
+python validation/evidence_study.py --geo 2000 --households 20000      # about 2 minutes
+```
+
+**What this does not show.** The geo row is one panel shape and one lift. The 80% range of the national holdout and of the crossover was not simulated on its own; both use the method of their 90% range. A direction is weaker evidence than the table's last column suggests when several results are read together: with three cells and no effect, the chance that at least one points up is up to 30%.
+
+---
+
+## 20. Household tests: random holdout and ghost bidding
+
+> **In plain English:** The vendor splits households at random. One group gets the ads, the other does not. Chance makes the two groups alike, so the difference in how many households buy is what the ads caused. No twin and no sales history are needed. **Ghost bidding** adds one thing: for the group without ads the vendor logs each ad that it would have shown. FOSIT can then compare only households that the ads reach, which makes the result sharper when the ads reach few households.
+
+### 20.1 When to use it
+
+Use it when the vendor can keep a random share of households without the ads, and purchases can be matched to households. It works where a test with markets cannot: one market, a short test, no history. It does not need the ads to be off anywhere at the start.
+
+What it needs: the vendor makes the split, **at random, one time, before the first ad**, and keeps the control group without the ads on every device of the household until the end of the cooldown. FOSIT cannot see how the split was made. It checks what it can (§20.5) and the plan records the vendor's confirmation.
+
+The measure is **buyers**: households that buy at least one time in the window. Revenue is the second measure.
+
+### 20.2 The comparison
+
+Test group: $n_T$ households, $x_T$ buyers, rate $p_T = x_T/n_T$. Control group: $n_C$, $x_C$, $p_C$.
+
+- Expected buyers in the test group with no ads: $n_T \, p_C$.
+- **Extra buyers**: $\hat\Delta = n_T (p_T - p_C)$. **Lift**: $p_T/p_C - 1$.
+- **Range** of $p_T - p_C$: Newcombe's hybrid score method (Newcombe 1998, method 10). With Wilson ranges $[l_T, u_T]$ and $[l_C, u_C]$ at the same level:
+
+$$\Big[(p_T-p_C) - \sqrt{(p_T-l_T)^2 + (u_C-p_C)^2},\;\; (p_T-p_C) + \sqrt{(u_T-p_T)^2 + (p_C-l_C)^2}\Big]$$
+
+  It is multiplied by $n_T$ for extra buyers. The range of the lift divides by $n_T p_C$ and treats the control rate as fixed, as §6 does for a twin. We chose this range over "estimate ± z standard errors" because purchase rates are low and groups can be small, and the simple range is then too narrow.
+- **p-value**: the pooled two-sided z test of "the two rates are the same". It is reported and decides nothing; the verdict uses the range.
+- **Verdict**: the four answers of §8 on the range of extra buyers. The meaningful effect $\delta^*$ is, as locked in the plan: the smallest lift that matters times $n_T p_C$; or spend / target cost per extra buyer; or the lift that the test was sized to see (§20.4).
+- **Revenue**: with revenue for each household, the difference of the two averages with a Welch range. With group totals only, extra buyers times the average order of the test group's buyers; the report says which.
+
+Evidence: `tests/test_audience.py` checks the range against Newcombe's published example (56/70 against 48/80: 0.0524 to 0.3339) and its coverage in simulation; §19.2 has the coverage for four sizes.
+
+### 20.3 Ghost bidding: households with an ad opportunity
+
+A holdout compares all households, and most of them may never see an ad. Their purchases add noise and no signal. With a ghost log FOSIT compares:
+
+- test group: households that got at least one real ad;
+- control group: households that got at least one **ghost ad**, an ad that the vendor would have shown.
+
+This comparison is fair only if the ghost log marks the same kind of household that real ads reach: the same targeting, bids and frequency limits, logged by the same rule (Johnson, Lewis & Nubbemeyer 2017). FOSIT cannot see the vendor's system. It checks the one thing the data shows: the share of households with an opportunity must be the same in the two groups (§20.5). When it is not, FOSIT falls back to the comparison of all households, which the random split still protects.
+
+With logs, a purchase counts in this comparison from the day of the household's first opportunity. A purchase before the first ad cannot be caused by it.
+
+Both comparisons are always shown. The one named in the plan (`design.primary_view`) gives the verdict.
+
+### 20.4 Sizing
+
+Before the test, with $N$ households, control share $s$, and baseline rate $p$ (the share of households that buy in the window with no ads):
+
+$$\text{MDE (lift)} = \frac{(z_{1-\alpha/2} + z_{0.80}) \sqrt{p(1-p)\left(\frac{1}{N(1-s)} + \frac{1}{Ns}\right)}}{p}$$
+
+The same formula with $z_{0.90}$ in place of $z_{1-\alpha/2}$ gives the lift at which the test will usually show at least a direction (§19). For ghost bidding the households are $N \times$ reach and the rate is that of reached households. The table shows a holdout and ghost bidding side by side, and what the holdout needs among reached households ($\text{MDE} \times p / (\text{reach} \times p_r)$): with 15% reach a holdout needs about seven times the lift among reached households that it needs over all households. A simulation in `tests/test_audience.py` checks that a lift equal to the MDE is found 80% of the time. A weekly purchase rate $w$ becomes the window's rate as $1-(1-w)^{\text{weeks}}$, which assumes that weeks are independent; a business with loyal repeat buyers should give the window's rate itself.
+
+### 20.5 Checks
+
+| Check | Rule | Blocking? |
+|---|---|---|
+| **Group sizes** | The split matches the planned share. A chi-square test of the two counts against the plan gives p < 0.001 → the split is broken | Ceiling: a direction at most |
+| **Ad opportunities match** (ghost bidding) | The share of households with an opportunity differs between the groups by more than 2% (relative) → warning; by more than 5% → FOSIT uses all households | Changes the comparison |
+| **Control group stayed dark** | More than 1% of control households got a real ad → warning: the effect reads too low | Warning |
+| **Enough purchases** | Under 30 buyers in a group → warning; under 10 → no result | Under 10: blocking |
+| **Purchases matched** (logs) | More than 20% of purchases belong to no household in the test → warning | Warning |
+| **Two comparisons agree** | The estimate for households with an opportunity is outside the 95% range of the whole-group comparison → warning | Warning |
+| **Timing** | A read before the plan's end gets no verdict and no direction (§8) | Blocking |
+| **Plan match**, **Other changes** | As §11 | As §11 |
+
+### 20.6 The plan
+
+A household plan is locked and fingerprinted like any plan ([PREREGISTRATION.md](PREREGISTRATION.md); `schema/household_plan.schema.json`). It locks: the kind of test, the control share, the dates, the comparison that gives the verdict, α, the meaningful effect, the sizing, and the segments named before the test. A read with no plan is allowed and is a direction at most (§19.1).
+
+### 20.7 Money
+
+`spend` is what the advertiser paid for the ads to the test group: media cost, or the commission when the vendor is paid that way.
+
+- Cost per extra buyer = spend / extra buyers; its range from the range of extra buyers.
+- Return = extra revenue / spend.
+- **Break-even margin** = spend / extra revenue: the share of each sale that the business must keep as profit for the ads to pay. Above 100%, the answer says that the ads did not pay for themselves in the test.
+- **Share of the attributed count** = extra buyers / the purchases that the vendor's report credits to the ads. It shows how much of the report the test confirms.
+
+### 20.8 Segments
+
+A segment (an audience, new against past customers) is read like the whole test, in the comparison that gives the verdict. Segments are compared by **extra buyers for each 10,000 households**, not by purchase rate: the audience that buys most often needs the ads least. Example: an audience that buys 5.0% with ads and 4.8% without gains 20 buyers for each 10,000; one that buys 3% and 1% gains 200.
+
+A segment named in the plan can be firm. A segment that the plan does not name is a direction at most. With $K$ segments and no effect, the chance that at least one reads positive is up to $K \times 5\%$; FOSIT does not adjust the ranges and says so in a note (as §8 for three or more cells).
+
+---
+
+## 21. Tests that change the spend: more, less, a pause, a new approach
+
+> **In plain English:** Not every test switches ads on in markets that had none. You can raise the spend in some markets, lower it, pause it, or change the targeting or the creative there. The other markets keep their usual ads. FOSIT builds the same twin and reads the gap. Two things change: the money that counts is the **change** in spend, and a test that lowers the spend must set, before it starts, the largest drop in sales the business accepts. "No drop found" is not the same as "the cut is safe".
+
+### 21.1 Design
+
+A geo-cells plan (§2, §9) can carry `design.intervention`: `heavy_up`, `cut`, `pause` or `other` (a new targeting, creative or frequency). A plan without the field is a launch, as before. Markets are chosen, sized and read as in §9 and §10. What differs:
+
+- Control markets **keep their usual ads**. The twin is then "these markets with the usual ads", and the estimate is the effect of the change.
+- Each cell's budget in the plan is the **planned change in spend**, not a total, so the planner's detectable cost is the cost of the change.
+- The geo-leakage check of §11 does not apply (ads in control markets are the usual ads, not a leak). FOSIT cannot see if the usual ads in control markets changed; the report asks the vendor to confirm that they did not.
+
+### 21.2 The change in spend
+
+The plan locks `usual_spend` for each cell: what its markets would get during the test with no test. From the spend file, `own` is the cell's spend in its own markets.
+
+- More spend, new approach: extra = own − usual. Cost per extra order = extra / incremental orders.
+- Less spend, pause: saved = usual − own. A pause with no spend file saved all of the usual spend.
+
+Without `usual_spend` FOSIT shows the sales result and no money figures. The usual spend is the advertiser's own statement, and the result is only as good as it is. When it is given as a national amount, it is shared out by each market set's share of sales, which assumes that spend follows sales.
+
+### 21.3 The verdict for a test that lowers the spend
+
+The numbers are read as a **drop**: lost = −incremental. The plan locks `max_drop`, the largest drop in sales that the business accepts, as a share of the sales expected with no change. With the range of the drop $[D_L, D_U]$ and the limit $L$ = `max_drop` × the twin's counterfactual:
+
+| Verdict | Rule | Words |
+|---|---|---|
+| **Sales dropped** (negative) | $D_L > 0$ | The drop, the limit, and what each lost order had cost in saved spend |
+| **No drop of the size you set** (no detectable lift) | $D_L \le 0 \le D_U$ and $D_U < L$ | "The lower spend looks safe at the limit that you set" |
+| **The test cannot tell** (inconclusive) | $D_L \le 0 \le D_U$ and $D_U \ge L$ | "No drop found is not proof that the lower spend is safe" |
+| **Sales rose** (positive) | $D_U < 0$ | Check the data: sales seldom rise when ads stop |
+
+Without `max_drop` the limit is the planned MDE, and the answer never says "safe": it says that the test found no drop of the size it was built to see. This is a non-inferiority test: the burden of proof is on the cut.
+
+**Saved spend for each lost order** = saved / lost. It is the cost per extra order of the spend that was cut. Above the target cost, the cut pays; below it, the spend was worth more than it cost.
+
+A test that lowers the spend gets no vendor comparison.
+
+### 21.4 The simple check: before and after, against control
+
+Next to every twin estimate of a geo-cells test FOSIT shows a difference-in-differences on totals: expected = the cell's daily average before the test × the control markets' growth from before to during; incremental = observed − expected. The history is cut to whole weeks. It has no range of its own and decides nothing. It is there because it is the number an analyst computes first: when it falls outside the twin's range, the report says so and asks for a closer look.
+
+### 21.5 Evidence
+
+`tests/test_change.py` reads the shipped examples as spend-change tests: the sales numbers do not move when a plan gains the field; the money of a heavy-up divides the extra spend only; a 10% drop put into a cell's sales is found and read as a drop; a cell with no drop is "safe" only at a limit that its range rules out; a pause with no limit never says "safe". The estimator is that of §4 and §5, so its coverage is that of §12 and §5.6. **Not measured:** a test with markets where the ads already run has a history that includes the ads' effect, which the twin handles like any stable level; a spend that changed during the history weakens the twin, and the pre-period fit check is the only guard.
+
+---
+
+## 22. Look back: markets that already differed
+
+> **In plain English:** Sometimes the test already happened by accident: the ads ran in some markets and not in others. FOSIT can build a twin for those markets and read the gap. Nobody locked the markets and dates first, and nobody chose them for balance, so the result is **a direction at most**, never proof. It is the honest way to use data that exists, and a first step to a planned test.
+
+`core/fosit/lookback.py` builds the settings of a geo-cells read from what the person names: the markets that got the change, the dates, and optionally the control markets (default: every other market). The method settings are the defaults of a planned test (§16), with the loosest fit limit a plan can lock (15%), fit on weekly totals for a small group (§9.3), and up to 26 weeks of history (at least 8).
+
+Every cell gets the ceiling of §19.1: its grade is "direction only" or "only noise", the headline says "the numbers point to …", and the report opens with the reason. The report asks why these markets got the change and the others did not: if the reason is linked to sales (a strong market, a store opening, a local promotion), the result is not about the ads, and no check in FOSIT can see that.
+
+A campaign that ran in every market at the same time has no markets to compare, and FOSIT does not read it (§18.4).

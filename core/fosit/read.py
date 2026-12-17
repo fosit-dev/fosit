@@ -14,7 +14,8 @@ from itertools import combinations
 import numpy as np
 import pandas as pd
 
-from . import conformal
+from . import conformal, evidence
+from .did import simple_did
 from .estimate import CellEstimate, CellSeries, cell_series, estimate
 from .explain import TARGET_KINDS, early_reason
 from .holdout import estimate_holdout
@@ -89,6 +90,110 @@ def hold_comparison(h: dict) -> dict:
 def thresholds_period(c: dict) -> str:
     """How the plan judges pre-period fit: "day" (default, and every plan before FOSIT 0.2) or "week" (§9.3)."""
     return c.get("thresholds", {}).get("pre_fit_period", "day")
+
+
+CHANGES = ("launch", "heavy_up", "cut", "pause", "other")
+LOWER_SPEND = ("cut", "pause")
+NOT_LOCKED_FIRST = "the markets and dates were not locked before the test, so nobody can check that they were chosen first."
+PLAN_CHANGED = ("the plan does not match the fingerprint from before the test, so nobody can check that the markets, the dates "
+                "and the measure were set first.")
+
+
+def ceilings(c: dict, plan_ok: bool | None) -> list[str]:
+    """§19.1: why a read can be a direction at most. plan_ok: False when the plan file was changed after it was locked, or
+    does not match the fingerprint that was sent before the test; None when nobody gave a fingerprint (a warning, no ceiling)."""
+    return ([NOT_LOCKED_FIRST] if c.get("lookback") else []) + ([PLAN_CHANGED] if plan_ok is False else [])
+
+
+def intervention(c: dict) -> dict:
+    """§21: what changes in the test markets. Absent = "launch": the ads run there and nowhere else (every plan
+    before this field existed). heavy_up: more spend. cut / pause: less spend, or none. other: a new targeting,
+    creative or frequency. In every kind but "launch" the control markets keep their usual ads."""
+    x = (c.get("design") or {}).get("intervention") or {}
+    return {"type": x.get("type", "launch"), "max_drop": x.get("max_drop"), "usual_spend": x.get("usual_spend") or {}}
+
+
+def spend_change(spend: SpendData | None, cell_id: str, own_geos: set, change: dict) -> dict | None:
+    """§21.2: for a test that changes the spend, the money that counts is the change, not the total.
+
+    own: the cell's spend in its own markets during the test (rows in other markets are the usual ads there, not a
+    leak). usual: what those markets would have had with no test, locked in the plan. heavy_up / other: extra = own
+    minus usual. cut / pause: saved = usual minus own (a pause with no spend file saved all of it)."""
+    kind = change["type"]
+    if kind == "launch":
+        return None
+    usual = change["usual_spend"].get(cell_id)
+    own = None
+    if spend is not None:
+        rows = spend.rows[(spend.rows["cell_id"] == cell_id) & (spend.rows["geo_id"].isin(own_geos | {"*"}))]
+        own = float(rows["spend"].sum())
+    if kind in LOWER_SPEND:
+        if usual is None or (own is None and kind != "pause"):
+            return {"own": own, "usual": usual, "delta": None}
+        return {"own": own, "usual": float(usual), "delta": float(usual) - (own or 0.0)}
+    if own is None:
+        return {"own": None, "usual": usual, "delta": None}
+    return {"own": own, "usual": float(usual or 0.0), "delta": own - float(usual or 0.0)}
+
+
+def cut_metrics(est, saved: float | None, levels, kpi: str) -> dict:
+    """§21.3: a cut read the other way round. `lost` is the sales that went with the spend (positive when sales
+    dropped). saved / lost is what each of those orders had cost: the cost per extra order of the spend that was cut."""
+    lost = -est.incremental
+    out = {"saved": saved, "lost": lost, "intervals": {}}
+    for lv in levels:
+        lo, hi = est.incremental_interval(lv)
+        row = {"lost": [_num(-hi), _num(-lo)]}
+        if saved and saved > 0:
+            if kpi == "orders":
+                row["saved_per_lost"] = [_num(saved / -lo) if lo < 0 and math.isfinite(lo) else None, _num(saved / -hi) if hi < 0 else None]
+            else:
+                row["lost_per_saved"] = [_num(-hi / saved), _num(-lo / saved)]
+        out["intervals"][str(lv)] = row
+    if saved and saved > 0:
+        if kpi == "orders":
+            out["saved_per_lost"] = saved / lost if lost > 0 else None
+        else:
+            out["lost_per_saved"] = lost / saved
+    return out
+
+
+def verdict_cut(est, level: float, limit: float | None, fit_ok: bool) -> tuple[str, str]:
+    """§21.3: the verdict for a test that lowers the spend. "No drop found" is not "the cut is safe": the test must
+    rule out a drop as large as the limit that the plan locked.
+
+    negative: sales dropped. no_detectable_lift: the range includes zero and rules out a drop as large as the limit.
+    inconclusive: the range includes zero and a drop larger than the limit. positive: sales rose, which is unusual."""
+    lo, hi = est.incremental_interval(level)
+    pct = f"{level:.0%}"
+    if not fit_ok:
+        return "inconclusive", "The twin didn't track these markets closely enough before the test (pre-period fit check failed)."
+    if hi < 0:
+        size = ""
+        if limit is not None:
+            size = (f" Even the smallest drop in the range ({-hi:,.0f}) is larger than the limit of {limit:,.0f}." if -hi > limit else
+                    f" The whole range is inside the limit of {limit:,.0f}." if -lo <= limit else
+                    f" The drop can be smaller or larger than the limit of {limit:,.0f}.")
+        return "negative", f"The {pct} range is entirely below zero: sales dropped when the spend went down.{size}"
+    if lo > 0:
+        return "positive", (f"The {pct} range is entirely above zero: sales rose when the spend went down. "
+                            "That is unusual: check the data and what else changed in these markets.")
+    if limit is None:
+        return "inconclusive", f"The {pct} range includes zero, and the plan has no limit for an acceptable drop."
+    if -lo < limit:
+        return "no_detectable_lift", (f"The {pct} range includes zero, and even its low end (a drop of {-lo:,.0f}) is smaller than "
+                                      f"the limit of {limit:,.0f}, so the test rules out a drop of that size.")
+    return "inconclusive", (f"The {pct} range includes zero but also drops up to {-lo:,.0f}, larger than the limit of {limit:,.0f}. "
+                            "The test cannot tell if the lower spend is safe.")
+
+
+def drop_limit(change: dict, planned_mde: float | None, counterfactual: float) -> tuple[float | None, str, str | None]:
+    """§21.3: the largest drop in sales that the plan accepts, as a total. Without one, the planned sensitivity."""
+    if change.get("max_drop"):
+        return float(change["max_drop"]) * counterfactual, f"the largest drop that the plan accepts ({float(change['max_drop']):.1%})", "max_drop"
+    if planned_mde:
+        return float(planned_mde) * counterfactual, f"the planned minimum detectable change of {float(planned_mde):.1%}", "planned_mde"
+    return None, "", None
 
 
 def _num(x):
@@ -288,11 +393,11 @@ def head_to_head(a: dict, b: dict, kpi: str, levels, decision_level: float, perm
 
 
 def run_read(panel: Panel, commitment: dict, spend: SpendData | None, today: str, appendix: dict | None = None,
-             plan_hash: str = "", progress=None) -> dict:
+             plan_hash: str = "", progress=None, plan_ok: bool | None = None) -> dict:
     c = commitment
     if c.get("design", {}).get("type") == "crossover":      # §14: halves take turns; its own exact test
         from .crossover import run_read_crossover
-        return run_read_crossover(panel, c, spend, today, plan_hash)
+        return run_read_crossover(panel, c, spend, today, plan_hash, plan_ok)
     d = c["dates"]
     method = c["method"]
     alpha = float(method["alpha"])
@@ -300,10 +405,12 @@ def run_read(panel: Panel, commitment: dict, spend: SpendData | None, today: str
     decision_level = round(1 - alpha, 12)
     if decision_level not in levels:
         levels = tuple(sorted(set(levels) | {decision_level}))
+    est_levels = tuple(sorted(set(levels) | {evidence.DIRECTIONAL_LEVEL}))    # §19: one more range, for the grade only
     perms = _perms(method)
     fixed_effects = bool(method.get("fixed_effects", True))
     min_nonzero = float(method.get("donor_min_nonzero_share", 0.5))
     scale_donors = method.get("donor_scale") == "cell_level"       # §4.6; plans without the field read as before
+    change = intervention(c)                                       # §21; plans without the field are launches
 
     errors = []
     first, last = panel.dates[0], panel.dates[-1]
@@ -355,11 +462,11 @@ def run_read(panel: Panel, commitment: dict, spend: SpendData | None, today: str
         for ci, cell in enumerate(c["cells"]):
             if holdout:
                 est = estimate_holdout(panel, kpi, control, sorted(plan_geos[cell["id"]]), pre_cols, post_cols,
-                                       method.get("test_statistic", "abs_sum"), levels, fixed_effects, perms, min_nonzero)
+                                       method.get("test_statistic", "abs_sum"), est_levels, fixed_effects, perms, min_nonzero)
                 series = est.series
             else:
                 series = cell_series(panel, kpi, sorted(plan_geos[cell["id"]]), control, pre_cols, post_cols, min_nonzero, scale_donors)
-                est = estimate(series, method.get("test_statistic", "abs_sum"), levels, fixed_effects, kpi=kpi, perms=perms)
+                est = estimate(series, method.get("test_statistic", "abs_sum"), est_levels, fixed_effects, kpi=kpi, perms=perms)
             cal = None
             if n_placebos:
                 target = est.index if holdout else est
@@ -368,8 +475,12 @@ def run_read(panel: Panel, commitment: dict, spend: SpendData | None, today: str
                                    holdout=holdout, n=n_placebos, seed=[int(method.get("seed", 0)), ci, ki],
                                    fixed_effects=fixed_effects, min_nonzero_share=min_nonzero,
                                    scale_donors=scale_donors and not holdout)
-                cal = calibrate(target, z, levels)
-            work[(kpi, cell["id"])] = {"id": cell["id"], "series": series, "est": est, "spend": spend_by.get(cell["id"]),
+                cal = calibrate(target, z, est_levels)
+            money = spend_change(spend, cell["id"], plan_geos[cell["id"]], change)
+            cell_spend = spend_by.get(cell["id"])
+            if money is not None:       # §21.2: the change in spend counts, and a lower spend has no cost per extra order
+                cell_spend = money["delta"] if change["type"] not in LOWER_SPEND and (money["delta"] or 0) > 0 else None
+            work[(kpi, cell["id"])] = {"id": cell["id"], "series": series, "est": est, "spend": cell_spend, "money": money,
                                        "placebo": cal.to_dict() if cal else ({"n": 0} if n_placebos else None)}
             step += 1
             if progress:
@@ -400,21 +511,40 @@ def run_read(panel: Panel, commitment: dict, spend: SpendData | None, today: str
                                    "negative_weight_sum": float(sum(v for v in est.weights.values() if v < 0)),
                                    "donors": len(est.weights), "dropped_donors": est.dropped_donors,
                                    "tests_evaluated": len(est.evaluated)}
+            if not holdout:             # §21.4: the simple check, on the totals of the same markets and days
+                cols = np.concatenate([pre_cols, post_cols])
+                mat = panel.kpis[kpi]
+                did = simple_did(mat[np.ix_(panel.rows(sorted(plan_geos[cid])), cols)].sum(axis=0),
+                                 mat[np.ix_(panel.rows(control), cols)].sum(axis=0), len(pre_cols))
+                if did:
+                    lo, hi = est.incremental_interval(max(levels))
+                    did["inside_range"] = bool(lo <= did["incremental"] <= hi)
+                m["simple_check"] = did
+            if change["type"] in LOWER_SPEND:
+                m["cut"] = cut_metrics(est, (w["money"] or {}).get("delta"), levels, kpi)
             kpi_out[kpi] = m
         primary = c["kpi"]["primary"]
         pest = work[(primary, cid)]["est"]
         spend_k = work[(primary, cid)]["spend"]
         dec = c["decision"]
-        meaningful, basis_note, basis_kind = meaningful_effect(dec, primary, spend_k, planned_mde.get(cid),
-                                                               pest.test_counterfactual(test_days))
-        v, why = verdict(pest, decision_level, meaningful, all(f["ok"] for f in fit_checks if f["kpi"] == primary),
-                         target_unused(dec, basis_kind))
+        fit_ok = all(f["ok"] for f in fit_checks if f["kpi"] == primary)
+        if change["type"] in LOWER_SPEND:
+            meaningful, basis_note, basis_kind = drop_limit(change, planned_mde.get(cid), pest.test_counterfactual(test_days))
+            v, why = verdict_cut(pest, decision_level, meaningful, fit_ok)
+        else:
+            meaningful, basis_note, basis_kind = meaningful_effect(dec, primary, spend_k, planned_mde.get(cid),
+                                                                   pest.test_counterfactual(test_days))
+            v, why = verdict(pest, decision_level, meaningful, fit_ok, target_unused(dec, basis_kind))
         v, why, provisional = early(v, why, interim, d["cooldown_end"])
-        leak = leakage(spend, cid, plan_geos, set(c["control"]["geo_ids"]), set(c["excluded"]["geo_ids"])) if spend else None
+        ev = evidence.grade(v, pest.incremental_interval(evidence.DIRECTIONAL_LEVEL), usable=fit_ok, interim=interim,
+                            ceiling_reasons=ceilings(c, plan_ok))
+        launch = change["type"] == "launch"
+        leak = leakage(spend, cid, plan_geos, set(c["control"]["geo_ids"]), set(c["excluded"]["geo_ids"])) if spend and launch else None
         cells_out.append({"id": cid, "label": cell["label"], "budget": budgets[cid], "spend": spend_k, "n_geos": len(plan_geos[cid]),
                           "kpis": kpi_out, "verdict": v, "verdict_reason": why,
                           "meaningful_effect": meaningful, "meaningful_basis": basis_note, "meaningful_basis_kind": basis_kind,
-                          "fit_checks": fit_checks, "leakage": leak, **provisional})
+                          "fit_checks": fit_checks, "leakage": leak, "evidence": ev,
+                          **({} if launch else {"spend_change": work[(primary, cid)]["money"]}), **provisional})
 
     h2h = []
     if len(c["cells"]) > 1:
@@ -435,7 +565,7 @@ def run_read(panel: Panel, commitment: dict, spend: SpendData | None, today: str
                 h2h.append(hold_comparison(h) if interim else h)
 
     checks = _checks(c, cells_out, spend, budgets, interim, end, today, missing_control, holdout,
-                     missing_cells if holdout else [], late_days)
+                     missing_cells if holdout else [], late_days, change["type"])
     hist = history_check(d, pre_start, pre_missing)
     if hist:
         checks.append(hist)
@@ -444,6 +574,7 @@ def run_read(panel: Panel, commitment: dict, spend: SpendData | None, today: str
         checks.append(basis)
     result = {
         "ok": True, "interim": interim, "read_on": today, "design": "national_holdout" if holdout else "geo_cells",
+        "change": change["type"], "directional_level": evidence.DIRECTIONAL_LEVEL,
         "window": {"pre_start": pre_start.strftime("%Y-%m-%d"), "pre_end": d["pre_end"], "start": d["test_start"],
                    "end": end.strftime("%Y-%m-%d"), "planned_end": d["cooldown_end"], "days": len(post_cols), "test_days": test_days},
         "alpha": alpha, "decision_level": decision_level, "levels": list(levels),
@@ -455,8 +586,36 @@ def run_read(panel: Panel, commitment: dict, spend: SpendData | None, today: str
     return _clean(result)
 
 
+def _change_checks(cells_out, spend, budgets, th, kind: str) -> list[dict]:
+    """§21.5: for a test that changes the spend, the two money checks ask if the change happened."""
+    lower = kind in LOWER_SPEND
+    out = [{"id": "leakage", "title": "Control markets", "status": "pass" if spend is not None else "warn", "blocking": False,
+            "detail": ("FOSIT counted only the spend in the test markets. " if spend is not None else "No spend & delivery file loaded. ")
+            + "In this test the control markets keep their usual ads, and FOSIT cannot see if those changed. "
+              "Ask the vendor to confirm that nothing changed there."}]
+    problems, unknown = [], []
+    for cell in cells_out:
+        money = cell.get("spend_change") or {}
+        delta, planned = money.get("delta"), budgets[cell["id"]]
+        if delta is None:
+            unknown.append(cell["label"])
+        elif delta < float(th["min_budget_delivery"]) * planned:
+            problems.append(f"{cell['label']}: the spend went {'down' if lower else 'up'} by {max(delta, 0):,.0f}, and the plan says {planned:,.0f}")
+    word = "saving" if lower else "extra spend"
+    if unknown:
+        need = ("the usual spend in the plan" + ("" if kind == "pause" else " and the spend file")) if lower else "the spend file"
+        detail = f"FOSIT cannot work out the {word} for {', '.join(unknown)}: it needs {need}."
+    elif problems:
+        detail = "; ".join(problems) + ". A smaller change in spend gives a smaller effect, so the test is weaker than planned."
+    else:
+        detail = f"The {word} was as large as the plan says."
+    out.append({"id": "spend_balance", "title": "Change in spend", "status": "warn" if unknown or problems else "pass",
+                "blocking": False, "detail": detail})
+    return out
+
+
 def _checks(c, cells_out, spend, budgets, interim, end, today, missing_control, holdout=False, missing_campaign=(),
-            late_days=0) -> list[dict]:
+            late_days=0, kind: str = "launch") -> list[dict]:
     """§11 data-based checks. Plan match and external shocks are added by the UI (they need the user)."""
     th = c["thresholds"]
     out = []
@@ -467,7 +626,9 @@ def _checks(c, cells_out, spend, budgets, interim, end, today, missing_control, 
     out.append({"id": "pre_fit", "title": "Pre-period fit", "status": "warn" if fit_bad else "pass", "blocking": True,
                 "detail": ("Twin fit is above the plan's limit for " + "; ".join(fit_bad) + ". Affected cells are reported as inconclusive.")
                 if fit_bad else ok_text})
-    if spend is None:
+    if kind != "launch":
+        out.extend(_change_checks(cells_out, spend, budgets, th, kind))
+    elif spend is None:
         out.append({"id": "leakage", "title": "Geo leakage", "status": "warn", "blocking": False,
                     "detail": "No spend & delivery file loaded, so leakage can't be checked."})
         out.append({"id": "spend_balance", "title": "Spend balance", "status": "warn", "blocking": False,
@@ -498,9 +659,13 @@ def _checks(c, cells_out, spend, budgets, interim, end, today, missing_control, 
                 problems.append(f"{cell['label']} got {real:.0%} of spend vs {planned:.0%} planned")
             if s < float(th["min_budget_delivery"]) * budgets[cell["id"]]:
                 problems.append(f"{cell['label']} spent {s:,.0f} of its {budgets[cell['id']]:,.0f} budget")
-        out.append({"id": "spend_balance", "title": "Spend balance", "status": "warn" if problems else "pass", "blocking": False,
-                    "detail": ("; ".join(problems) + ". iCPA and iROAS use actual spend, so they stay correct.") if problems
-                    else "Spend matched the planned split and budgets."})
+        if total_budget <= 0:           # §22: a look back has no planned budgets to compare with
+            out.append({"id": "spend_balance", "title": "Spend", "status": "pass", "blocking": False,
+                        "detail": "No budget was planned, so FOSIT uses the spend in the file as it is."})
+        else:
+            out.append({"id": "spend_balance", "title": "Spend balance", "status": "warn" if problems else "pass", "blocking": False,
+                        "detail": ("; ".join(problems) + ". iCPA and iROAS use actual spend, so they stay correct.") if problems
+                        else "Spend matched the planned split and budgets."})
     out.append(timing_check(c["dates"]["cooldown_end"], end, interim, late_days))
     if missing_control:
         out.append({"id": "control_coverage", "title": "Holdout markets" if holdout else "Control markets", "status": "warn",

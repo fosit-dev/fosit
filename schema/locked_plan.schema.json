@@ -168,7 +168,7 @@
           "required": [
             "type"
           ],
-          "description": "Absent = geo_cells (plans from FOSIT 0.1). national_holdout: one cell (the campaign markets) and the control is the holdout; ads_before_test is required. METHODOLOGY.md \u00a713. crossover: two halves take turns having the ads (the cell's markets are half A, the control list is half B); block_days, washout_days and schedule are required (\u00a714).",
+          "description": "Absent = geo_cells (plans from FOSIT 0.1). national_holdout: one cell (the campaign markets) and the control is the holdout; ads_before_test is required. METHODOLOGY.md \u00a713. crossover: two halves take turns having the ads (the cell's markets are half A, the control list is half B); block_days, washout_days and schedule are required (\u00a714). intervention (geo_cells only): what the test changes in its markets; absent = the ads run in the test markets and nowhere else (\u00a721).",
           "properties": {
             "type": {
               "enum": [
@@ -203,6 +203,42 @@
               "type": "number",
               "exclusiveMinimum": 0,
               "description": "Crossover: days the ads' effect was assumed to take to fade by half when sizing the test."
+            },
+            "intervention": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "type"
+              ],
+              "description": "geo_cells only (\u00a721). The test changes the spend or the approach in the cells' markets, and the control markets keep their usual ads. Each cell's budget is then the planned change in spend, not a total.",
+              "properties": {
+                "type": {
+                  "enum": [
+                    "heavy_up",
+                    "cut",
+                    "pause",
+                    "other"
+                  ],
+                  "description": "heavy_up: more spend. cut: less spend. pause: no ads. other: a new targeting, creative or frequency."
+                },
+                "usual_spend": {
+                  "type": "object",
+                  "description": "By cell id: the spend that the cell's markets would get during the test with no test. The Read module takes it from, or compares it with, the spend in the file to get the change (\u00a721.2).",
+                  "propertyNames": {
+                    "pattern": "^cell_[0-9]+$"
+                  },
+                  "additionalProperties": {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  }
+                },
+                "max_drop": {
+                  "type": "number",
+                  "exclusiveMinimum": 0,
+                  "exclusiveMaximum": 1,
+                  "description": "cut, pause: the largest drop in sales that the business accepts, as a share of the sales expected with no change. The test must rule out a drop of this size to say that the lower spend is safe (\u00a721.3)."
+                }
+              }
             }
           }
         },

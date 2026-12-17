@@ -1,0 +1,18 @@
+{
+  "$comment": "Frictionless Table Schema v1.",
+  "name": "household_rows",
+  "title": "Household test: one row for each household",
+  "description": "Level 2 data: every household in the test with its group and what it bought in the window. IDs stay in the browser.",
+  "fields": [
+    {"name": "household_id", "type": "string", "constraints": {"required": true}, "description": "Any stable ID. A hashed ID is fine."},
+    {"name": "group", "type": "string", "constraints": {"required": true}, "description": "test (also: ads, treatment, exposed) or control (also: holdout, ghost, no_ads). Case is ignored."},
+    {"name": "segment", "type": "string"},
+    {"name": "orders", "type": "number", "constraints": {"minimum": 0}, "description": "Orders in the window. Give orders, buyer or revenue."},
+    {"name": "buyer", "type": "boolean", "description": "1 or true if the household bought in the window."},
+    {"name": "revenue", "type": "number"},
+    {"name": "reached", "type": "boolean", "description": "Ghost bidding. 1 if the household had an ad opportunity (a real ad or a ghost ad)."},
+    {"name": "saw_ad", "type": "boolean", "description": "Optional. 1 if a real ad was shown to the household."}
+  ],
+  "primaryKey": ["household_id"],
+  "missingValues": [""]
+}

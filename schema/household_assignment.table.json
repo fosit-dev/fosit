@@ -1,0 +1,13 @@
+{
+  "$comment": "Frictionless Table Schema v1.",
+  "name": "household_assignment",
+  "title": "Household test: group of each household",
+  "description": "Optional with the logs: every household in the test, also those with no ad opportunity. With it FOSIT also compares the whole groups.",
+  "fields": [
+    {"name": "household_id", "type": "string", "constraints": {"required": true}},
+    {"name": "group", "type": "string", "constraints": {"required": true}, "description": "test (also: ads, treatment, exposed) or control (also: holdout, ghost, no_ads). Case is ignored."},
+    {"name": "segment", "type": "string"}
+  ],
+  "primaryKey": ["household_id"],
+  "missingValues": [""]
+}

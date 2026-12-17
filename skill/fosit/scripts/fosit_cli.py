@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
-"""FOSIT from the command line: plan, lock, verify and read geo-lift tests with the same engine as the web app.
+"""FOSIT from the command line: find the test that fits, then plan, lock, verify and read it, with the same engine as the web app.
 
     python fosit_cli.py setup
+    python fosit_cli.py explore                       # the interview questions
+    python fosit_cli.py explore --answer decision=prove --answer size=m [...]    # the test that fits the answers
     python fosit_cli.py check   SALES.csv --unit state
     python fosit_cli.py orders  ORDERS.csv --unit cbsa --out sales.csv [--mapping zip_to_market.csv]
     python fosit_cli.py sample  --unit state --out sample.csv [--end 2026-11-01]
@@ -10,6 +12,17 @@
     python fosit_cli.py verify  PLAN.fosit-plan.json [--fingerprint HASH]
     python fosit_cli.py read    PLAN.fosit-plan.json --sales SALES.csv [--spend SPEND.csv] --out results/ [...]
     python fosit_cli.py anatomy PLAN.fosit-plan.json [--results results/results.json] [--level brief|guided|full]
+
+Tests that change the spend in some markets (more, less, a pause, a new approach) use `plan --change ...`.
+Tests with households, not markets:
+
+    python fosit_cli.py household-size --households 400000 --weekly-rate 0.004 --weeks 5 [--reach 0.3]
+    python fosit_cli.py household-plan --design holdout|ghost --name "..." --test-start 2027-02-01 --weeks 4 [...] --confirm-blocking --out plan/
+    python fosit_cli.py household-read [--plan PLAN.fosit-plan.json] --summary GROUPS.csv [--spend 20000] --out results/
+
+A campaign that already ran in some markets and not in others (a direction at most, never proof):
+
+    python fosit_cli.py lookback SALES.csv --unit state --test-markets CA,TX --test-start 2026-09-01 --test-end 2026-09-28 --out lookback/
 
 Every command prints a short Markdown summary (aggregates only, never raw rows) and writes its
 full output to files. plan, lock and read also write an interactive HTML page (designs.html,
@@ -285,6 +298,8 @@ def cmd_plan(a) -> None:
         sys.exit("At most 6 cells.")
     if a.design == "split" and not 2 <= (a.cells or 2) <= 4:
         sys.exit("A vendor split has 2-4 vendors.")
+    if a.change != "launch" and a.design != "cells":
+        sys.exit("A test that changes the spend (--change) uses --design cells: the control markets keep their usual ads.")
     loaded = load_sales(a.sales, a.unit)
     if not loaded["ok"]:
         print(issues_md(loaded["issues"]))
@@ -309,15 +324,21 @@ def cmd_plan(a) -> None:
     names = {g["geo_id"]: g["name"] for g in loaded["geos"]}
     work = {"fosit_ref": FOSIT_REF, "sales_file": str(Path(a.sales).resolve()), "unit": a.unit, "currency": a.currency,
             "test_start": a.test_start, "labels": cfg["_labels"], "budgets": cfg["budgets"], "excluded": cfg["_excluded"],
-            "config": call, "kind": cfg["_kind"], "kpis": s["kpis"], "names": names, "season": season,
+            "config": call, "kind": cfg["_kind"], "change": a.change, "kpis": s["kpis"], "names": names, "season": season,
             "fingerprint": {"kpi_history_sha256": loaded["_sha256"], "rows": loaded["_rows"], "geos": s["geos"],
                             "first_date": s["first_date"], "last_date": s["last_date"]},
             "result": found}
     write(out / "designs.json", json.dumps(work, indent=1))
-    lines = [f"# Candidate designs ({cfg['_kind']})", "",
+    lines = [f"# Candidate designs ({cfg['_kind']}{'' if a.change == 'launch' else ', ' + CHANGE_NAMES[a.change]})", "",
              f"Searched {found['funnel'].get('generated')} random candidates → {found['funnel'].get('passed_share_and_balance')} fair → "
              f"{found['funnel'].get('passed_fit')} fit well"
              f"{' (fit judged on weekly totals: sales are small enough that day-to-day chance would swamp a daily score)' if found.get('fit_period') == 'week' else ''}. Budget {money(a.budget, a.currency)} ({', '.join(f'{l} {money(b, a.currency)}' for l, b in zip(cfg['_labels'], cfg['budgets']))}).", ""]
+    if a.change != "launch":            # METHODOLOGY §21: the budget of such a test is the change, not the total
+        lines += [f"This test changes the spend in the test markets ({CHANGE_NAMES[a.change]}). The control markets keep their usual "
+                  "ads. The budget above is the planned change in spend: " +
+                  {"heavy_up": "the extra spend on top of the usual spend.", "cut": "the spend that the test markets lose.",
+                   "pause": "the usual spend of the test markets, which stops.", "other": "the spend on the new approach."}[a.change]
+                  + " The cost figures below are for that change.", ""]
     if found["designs"] and (found.get("too_large") or {}).get("note"):
         lines += [found["too_large"]["note"], ""]
     for days, x in season.items():
@@ -339,12 +360,14 @@ def cmd_plan(a) -> None:
         else:
             held = cfg["_kind"] != "cells"
             lines.append(f"- {'Held out' if held else 'Control'}: {len(d['control'])} markets, {pct(d['control_share'])} of sales"
-                         + (" (no ads)" if held else ""))
+                         + (" (no ads)" if held else " (usual ads, no change)" if a.change != "launch" else ""))
             for c, cell in enumerate(d["cells"]):
                 lines.append(f"- {cfg['_labels'][c]}: {len(cell)} markets, {pct(d['shares'][c])} of sales; fit error {pct(d['fit'][c])}")
             lines.append(f"- Balance gap {pct(d['balance_score'])} ({', '.join(f'{k} {pct(v)}' for k, v in d['balance'].items())})")
         if d["power"]:
-            rows = ["| Test length | " + " | ".join(f"{l}: detectable lift (likely range) / iCPA" for l in cfg["_labels"]) + " |",
+            what = ("detectable drop (likely range) / spend saved per lost order" if a.change in ("cut", "pause") else
+                    "detectable lift (likely range) / iCPA")
+            rows = ["| Test length | " + " | ".join(f"{l}: {what}" for l in cfg["_labels"]) + " |",
                     "|---|" + "---|" * len(cfg["_labels"])]
             for days in cfg["durations"]:
                 cells = []
@@ -361,15 +384,38 @@ def cmd_plan(a) -> None:
         else:
             lines.append("- Sensitivity not simulated (only the top designs are).")
         lines.append("")
-    lines += ["Detectable lift: the smallest lift this design catches 80% of the time. Detectable iCPA: if a vendor's true "
+    lines += ["Detectable drop: the smallest drop in sales this design catches 80% of the time. A smaller drop can pass unseen, so "
+              "set the largest drop that the business accepts (--max-drop) at this size or larger." if a.change in ("cut", "pause") else
+              "Detectable lift: the smallest lift this design catches 80% of the time. Detectable iCPA: if a vendor's true "
               "cost per extra order is worse than this, the test probably won't see it.", "",
-              f"Next: `lock {out} --choose N --weeks W ...` after every vendor confirms it can target its markets."]
+              f"Next: `lock {out} --choose N --weeks W ...` after every vendor confirms it can target its markets."
+              + ("" if a.change == "launch" else " Give the usual spend (--usual-spend or --usual-spend-national)"
+                 + (" and the largest drop in sales that the business accepts (--max-drop)." if a.change in ("cut", "pause") else "."))]
     write(out / "designs.md", "\n".join(lines) + "\n")
     from fosit import explain
     write(out / "designs.html", explain.render(explain.designs_payload(
         found, cfg["_labels"], cfg["budgets"], a.currency, a.kpi, title="Test options", kind=a.design, level=a.level)))
     print("\n".join(lines))
     print(f"\nInteractive comparison: {out / 'designs.html'}")
+
+
+CHANGE_NAMES = {"launch": "the ads run in the test markets only", "heavy_up": "more spend in the test markets",
+                "cut": "less spend in the test markets", "pause": "no ads in the test markets",
+                "other": "a new targeting, creative or frequency in the test markets"}
+
+
+def usual_spend_by_set(work: dict, d: dict, a) -> list | None:
+    """METHODOLOGY §21.2: what each market set would get with no test, during the test. One amount for each market set,
+    in the order of designs.md; or the national amount, shared out by each set's share of sales."""
+    n = len(d["cells"])
+    if getattr(a, "usual_spend", None):
+        vals = [float(x) for x in a.usual_spend.split(",")]
+        if len(vals) != n:
+            sys.exit(f"--usual-spend needs {n} amounts, one for each market set in designs.md.")
+        return vals
+    if getattr(a, "usual_spend_national", None):
+        return [round(a.usual_spend_national * share, 2) for share in d["shares"]]
+    return None
 
 
 def build_commitment(work: dict, d: dict, a) -> tuple[dict, dict]:
@@ -449,6 +495,15 @@ def build_commitment(work: dict, d: dict, a) -> tuple[dict, dict]:
         "vendor_targeting_confirmed": [{"cell_id": c_["id"], "confirmed": True} for c_ in cells],
         "data_fingerprint": work["fingerprint"],
     }
+    change = work.get("change", "launch")
+    if change != "launch":              # METHODOLOGY §21: what changes in the test markets; absent = the ads run there only
+        iv = {"type": change}
+        usual = usual_spend_by_set(work, d, a)
+        if usual:                       # a market set keeps its usual spend when the coin flip moves it to another cell
+            iv["usual_spend"] = {f"cell_{k + 1}": rnd(usual[order.index(k)], 2) for k in range(n) if usual[order.index(k)] > 0}
+        if getattr(a, "max_drop", None):
+            iv["max_drop"] = rnd(a.max_drop, 4)
+        c["design"]["intervention"] = iv
     if a.basis == "target_icpa":
         c["decision"]["target_icpa"] = rnd(a.target, 2)
     if a.basis == "breakeven_iroas":
@@ -508,6 +563,11 @@ def cmd_lock(a) -> None:
                  "history? If it ran in only some markets, FOSIT can't measure it cleanly.")
     if a.basis in ("target_icpa", "breakeven_iroas") and not a.target:
         sys.exit(f"--basis {a.basis} needs --target.")
+    change = work.get("change", "launch")
+    if change == "launch" and (a.usual_spend or a.usual_spend_national or a.max_drop):
+        sys.exit("--usual-spend and --max-drop are for a test that changes the spend: plan it with --change.")
+    if a.max_drop is not None and (change not in ("cut", "pause") or not 0 < a.max_drop < 1):
+        sys.exit("--max-drop is for --change cut or pause: the largest drop in sales that the business accepts, as a share (0.03 = 3%).")
     d = designs[a.choose - 1]
     commitment, appendix = build_commitment(work, d, a)
     h = plan_hash(commitment)
@@ -521,9 +581,22 @@ def cmd_lock(a) -> None:
     dd = commitment["dates"]
     holdout = commitment["design"]["type"] == "national_holdout"
     cross = commitment["design"]["type"] == "crossover"
+    iv = commitment["design"].get("intervention") or {}
     lines = [f"# Locked plan: {a.name}", "", f"**Fingerprint (SHA-256):** `{h}`  ", f"**Short code:** `{h[:8].upper()}`", "",
-             f"- Ads {dd['test_start']} to {dd['test_end']} ({a.weeks} weeks); cooldown to {dd['cooldown_end']}",
+             f"- {'The change runs' if iv else 'Ads'} {dd['test_start']} to {dd['test_end']} ({a.weeks} weeks); cooldown to {dd['cooldown_end']}",
              f"- History used: {dd['pre_start']} to {dd['pre_end']}", ""]
+    if iv:
+        lines[-1:-1] = [f"- What changes: {CHANGE_NAMES[iv['type']]}. The control markets keep their usual ads.",
+                        *([f"- Largest drop in sales that the business accepts: {pct(iv['max_drop'])}"] if iv.get("max_drop") else []),
+                        *([f"- Usual spend with no test: " + ", ".join(
+                            f"{cl['label']} {money(iv['usual_spend'].get(cl['id']), commitment['currency'])}" for cl in commitment["cells"])]
+                          if iv.get("usual_spend") else [])]
+        if iv["type"] in ("cut", "pause") and not iv.get("max_drop"):
+            print("Note: the plan has no --max-drop. Without a limit, the test cannot say that the lower spend is safe. "
+                  "It can only say that it found no drop of the size it was built to see.", file=sys.stderr)
+        if not iv.get("usual_spend"):
+            print("Note: the plan has no usual spend. FOSIT cannot work out the change in spend, so the report will show no cost figures.",
+                  file=sys.stderr)
     season = (work.get("season") or {}).get(str(a.weeks * 7)) or {}
     if season.get("note"):
         lines += [f"**Season.** {season['note']}", ""]
@@ -542,13 +615,15 @@ def cmd_lock(a) -> None:
         lines.append(f"## Held out (NO ads from {dd['test_start']} to {dd['cooldown_end']}): {len(commitment['control']['geo_ids'])} markets")
         lines.append(", ".join(names.get(g, g) for g in commitment["control"]["geo_ids"]))
     for cell in ([] if cross else commitment["cells"]):
-        lines += ["", f"## {cell['label']}: {len(cell['geo_ids'])} markets, budget {money(cell['budget'], commitment['currency'])}",
+        lines += ["", f"## {cell['label']}: {len(cell['geo_ids'])} markets, {'planned change in spend' if iv else 'budget'} {money(cell['budget'], commitment['currency'])}",
                   ", ".join(names.get(g, g) for g in cell["geo_ids"])]
     if not holdout and not cross:
-        lines += ["", f"## Control (no test ads from anyone): {len(commitment['control']['geo_ids'])} markets",
+        lines += ["", f"## Control ({'usual ads, no change' if iv else 'no test ads from anyone'}): {len(commitment['control']['geo_ids'])} markets",
                   ", ".join(names.get(g, g) for g in commitment["control"]["geo_ids"])]
     write(out / "plan-summary.md", "\n".join(lines) + "\n")
     who = "the held-out markets get no CTV from anyone" if holdout else "control markets get no test ads"
+    if iv:
+        who = "the control markets keep their usual ads, with no change"
     if cross:
         email = (f"Subject: Locked test plan: {a.name} (fingerprint {h[:8].upper()})\n\nHi all,\n\nAttached is the locked plan for "
                  f"\"{a.name}\". The country is split into two halves (lists in the summary) that take turns having the ads on the "
@@ -557,8 +632,10 @@ def cmd_lock(a) -> None:
                  + (f"\nAfter the last block ends ({dd['test_end']}), read the results here: {a.read_url}\n" if a.read_url else ""))
     else:
         email = (f"Subject: Locked test plan: {a.name} (fingerprint {h[:8].upper()})\n\nHi all,\n\nAttached is the locked plan for "
-                 f"\"{a.name}\" (plan file and summary). Ads run {dd['test_start']} to {dd['test_end']}, each vendor only in the markets "
-                 f"listed for it; {who} until {dd['cooldown_end']}.\n\nPlan fingerprint (SHA-256):\n{h}\n\nPlease confirm you can target "
+                 f"\"{a.name}\" (plan file and summary). "
+                 + (f"The change ({CHANGE_NAMES[iv['type']]}) runs {dd['test_start']} to {dd['test_end']}, only in the markets listed"
+                    if iv else f"Ads run {dd['test_start']} to {dd['test_end']}, each vendor only in the markets listed for it") +
+                 f"; {who} until {dd['cooldown_end']}.\n\nPlan fingerprint (SHA-256):\n{h}\n\nPlease confirm you can target "
                  f"exactly your markets. When we read the results, this fingerprint is checked to show the plan wasn't changed.\n"
                  + (f"\nAfter the cooldown ends ({dd['cooldown_end']}), read the results here: {a.read_url}\n" if a.read_url else ""))
     email += "\nOpen plan.html (attached) for the plan on one page: how the test works, the dates and a checklist for each team.\n"
@@ -609,6 +686,8 @@ def cmd_read(a) -> None:
     from fosit import api
     plan = json.loads(Path(a.plan).read_text())
     c = plan["commitment"]
+    if (c.get("design") or {}).get("unit") == "household":
+        sys.exit("This is a household-test plan. Read it with `household-read --plan ...`.")
     h = plan_hash(c)
     loaded = api.load_history(Path(a.sales).read_text(encoding="utf-8-sig"), c["geo"]["unit"])
     problems = [i for i in loaded["issues"] if i["severity"] == "error"]
@@ -622,7 +701,10 @@ def cmd_read(a) -> None:
             print(issues_md(spend_info["issues"]))
             sys.exit("The spend & delivery file has errors.")
     today = a.today or date.today().isoformat()
-    r = api.run_read(c, h, today, plan.get("appendix"))
+    # §19.1: a plan that was edited, or that does not match the fingerprint from the email, gives a direction at most
+    given = (a.fingerprint or "").replace(" ", "").lower()
+    plan_ok = False if h != plan["hash"]["value"] else None if not given else (h == given if len(given) == 64 else h.startswith(given))
+    r = api.run_read(c, h, today, plan.get("appendix"), plan_ok=plan_ok)
     if not r["ok"]:
         sys.exit("Can't read this plan with this data: " + " ".join(r["errors"]))
     out = Path(a.out)
@@ -653,6 +735,21 @@ def cmd_read(a) -> None:
     else:
         checks.append(("WARN", "Other changes", f"Reported: {a.other_changes}"))
 
+    lines = report_lines(a, plan, r, h, checks, cur, lv)
+    write(out / "report.md", "\n".join(lines) + "\n")
+    r["all_checks"] = [{"status": s_.lower(), "title": t, "detail": d_} for s_, t, d_ in checks]
+    plan_ok = not any(s_ == "FAIL" and t == "Plan match" for s_, t, _ in checks)
+    write(out / "results.json", json.dumps(r, indent=1))
+    write(out / "report.html", api.results_html(plan, r, geo_names(c["geo"]["unit"]), r["all_checks"], a.level, plan_ok))
+    print("\n".join(lines[: lines.index("## Per cell")]))
+    print(f"\nWrote {out / 'report.md'}, {out / 'report.html'} (interactive), {out / 'results.csv'} and {out / 'results.json'}.")
+
+
+def report_lines(a, plan: dict, r: dict, h: str, checks: list, cur: str, lv: str, lookback: bool = False) -> list:
+    """report.md for a test with markets: a locked plan, or a look back (METHODOLOGY §22)."""
+    c = plan["commitment"]
+    unit_of = lambda kpi: (lambda x: money(x, cur)) if kpi == "revenue" else num
+    lower = r.get("change") in ("cut", "pause")
     lines = [f"# Results: {c['test_name']}", ""]
     if r["interim"]:
         lines += [f"**Early read.** The test ends on {r['window']['planned_end']}. The numbers can change, so there is no verdict yet.", ""]
@@ -661,12 +758,16 @@ def cmd_read(a) -> None:
         lines += ["**NOT THE PRE-REGISTERED ANALYSIS.** The plan does not match the fingerprint from before the test.", ""]
     lines += ["## The answer", ""]
     for ans in r["summary"]["cells"]:
-        lines += [f"**{VERDICT[ans['verdict']]}. {ans['headline']}** {ans['detail']}", f"- What to do: {ans['action']}", ""]
+        ev = ans.get("evidence") or {}
+        pill = (ans.get("pill") or {}).get("label") or VERDICT[ans["verdict"]]       # §19, §21: the engine's own words win
+        lines += [f"**{pill}. {ans['headline']}** {ans['detail']}", f"- What to do: {ans['action']}",
+                  *([f"- Evidence: **{ev['label']}**" + ("" if ev["sentence"] in ans["detail"] else f". {ev['sentence']}")] if ev else []),
+                  *([f"- {ans['note']}"] if ans.get("note") else []), ""]
     if r["summary"].get("head_to_head"):
         hh = r["summary"]["head_to_head"]
         lines += [f"**{hh['headline']}** {hh['detail']}" + (f" _{hh['caveat']}_" if hh.get("caveat") else ""), ""]
     for note in r["summary"].get("notes", []):
-        if not note.startswith("This is an early read"):      # the early-read line is already at the top
+        if not note.startswith("This is an early read") and not (lookback and note == r.get("lookback_note")):   # already at the top
             lines += [f"_{note}_", ""]
     t = r["summary"].get("carryover")
     if t:           # METHODOLOGY §14.5: how low a crossover's number reads for four fade times; nothing is corrected
@@ -691,7 +792,10 @@ def cmd_read(a) -> None:
     lines += [f"| {s} | {t} | {d} |" for s, t, d in checks]
     lines += ["", "## Per cell", ""]
     for cell in r["cells"]:
-        lines.append(f"### {cell['label']} ({cell['n_geos']} markets, spend {money(cell['spend'], cur)} of {money(cell['budget'], cur)})")
+        sc = cell.get("spend_change")
+        lines.append(f"### {cell['label']} ({cell['n_geos']} markets, " + (
+            f"spend {money(cell['spend'], cur)} of {money(cell['budget'], cur)})" if not sc else
+            f"change in spend {money(sc.get('delta'), cur)}, planned {money(cell['budget'], cur)}; usual spend {money(sc.get('usual'), cur)})"))
         lines += ["| Measure | Estimate | 90% range | 95% range |", "|---|---|---|---|"]
         for kpi, m in cell["kpis"].items():
             f = unit_of(kpi)
@@ -703,6 +807,17 @@ def cmd_read(a) -> None:
             if kpi == "revenue" and m.get("spend"):
                 rf = lambda x: f"{x:.2f}"
                 lines.append(f"| iROAS | {m['iroas']:.2f} | {rng(m['intervals']['0.9'].get('iroas'), rf)} | {rng(m['intervals']['0.95'].get('iroas'), rf)} |")
+            cut = m.get("cut")
+            if lower and cut:           # METHODOLOGY §21.3: a test that lowered the spend, read as a drop
+                lines.append(f"| Drop in {kpi} | {f(cut['lost'])} | {rng(cut['intervals']['0.9']['lost'], f)} | {rng(cut['intervals']['0.95']['lost'], f)} |")
+                if cut.get("saved_per_lost"):
+                    mf = lambda x: money(x, cur)
+                    lines.append(f"| Spend saved per lost order | {money(cut['saved_per_lost'], cur)} | {rng(cut['intervals']['0.9'].get('saved_per_lost'), mf)} | "
+                                 f"{rng(cut['intervals']['0.95'].get('saved_per_lost'), mf)} |")
+            sd = m.get("simple_check")
+            if sd:                      # §21.4: before-and-after against the control markets, as a check on the twin
+                lines.append(f"| Simple check ({kpi}): before and after, against control | {f(sd['incremental'])} ({pct(sd['lift'])}) | "
+                             f"{'inside the range' if sd.get('inside_range') else 'OUTSIDE the range: ask an analyst to look'} | no range of its own |")
             pl = m.get("placebo") or {}
             lines.append(f"| p-value ({kpi}) | {m['p_value']:.3f} | pre-period fit error {pct(m['pre_fit_nrmse'])} | "
                          f"placebo check: {pl.get('n', 0)} fake cells{', range widened' if (pl.get('widened') or {}).get('0.9') else ''} |")
@@ -718,15 +833,339 @@ def cmd_read(a) -> None:
         if r.get("design", "geo_cells") == "geo_cells":         # METHODOLOGY §4.6: which twin the plan locked
             how += ("Control markets: " + ("each scaled to the cell's average sales before the test"
                                            if c["method"].get("donor_scale") == "cell_level" else "used at their own sales level") + ". ")
+    fixed = ("No plan was locked before this campaign: FOSIT used its default settings (METHODOLOGY §22). " if lookback else
+             f"Every setting was fixed in the plan (fingerprint `{h}`), engine fingerprint `{c['tool']['core_sha256'][:16]}…`. ")
     lines += ["## How this was computed", "",
-              how + f"Every setting was fixed in the plan (fingerprint `{h}`), engine fingerprint `{c['tool']['core_sha256'][:16]}…`. "
+              how + fixed + f"A result is \"firm\" on the plan's {pct(r['decision_level'], 0)} range, and \"a direction\" on the "
+              f"{pct(r.get('directional_level', 0.8), 0)} range (§19). "
               f"Method: {FOSIT_REPO}/blob/main/docs/METHODOLOGY.md. Window {r['window']['start']} to {r['window']['end']} ({r['window']['days']} days)."]
-    write(out / "report.md", "\n".join(lines) + "\n")
-    r["all_checks"] = [{"status": s_.lower(), "title": t, "detail": d_} for s_, t, d_ in checks]
+    return lines
+
+# ---------------------------------------------------------------------------- the interview (METHODOLOGY §18)
+
+def _answers(a) -> dict:
+    answers = {}
+    if a.answers:
+        text = a.answers if a.answers.lstrip().startswith("{") else Path(a.answers).read_text(encoding="utf-8")
+        answers.update(json.loads(text))
+    for kv in a.answer or []:
+        k, sep, v = kv.partition("=")
+        if not sep:
+            sys.exit(f"--answer takes question=answer, for example decision=prove. Got: {kv}")
+        answers[k.strip()] = v.strip()
+    return answers
+
+
+def _test_md(t: dict, cli: bool = True) -> list:
+    """One test of the recommendation, in a few lines."""
+    expect = {"firm": "a firm result is possible", "directional": "a direction at most"}.get(t["expect"], t["expect"])
+    out = [f"**{t['name']}.** {t['how']}", f"- What to expect: {expect}. {t['expect_why']}".rstrip()]
+    out += [f"- Why it fits: {' '.join(t['why'])}"] if t["why"] else []
+    out += [f"- What you give up: {' '.join(t['gives_up'])}"] if t["gives_up"] else []
+    out += [f"- Do first: {' '.join(t['first'])}"] if t["first"] else []
+    out += [f"- In the way: {' '.join(t['blocked'])}"] if t["blocked"] else []
+    out += [f"- Start with: `fosit_cli.py {t['run']} ...`"] if cli and not t["blocked"] else []
+    return out
+
+
+def cmd_explore(a) -> None:
+    """The interview before any plan: the questions, or with answers the test that fits."""
+    from fosit import api, explore
+    questions = api.explore_questions()
+    answers = _answers(a)
+    if not answers:
+        if a.json:
+            print(json.dumps({"first_round": list(explore.FIRST_ROUND), "questions": questions}, indent=1))
+            return
+        print("# Find the test that fits\n")
+        print(f"Ask the first {len(explore.FIRST_ROUND)} questions, then run `explore` with the answers. Ask the others to make "
+              "the answer sharper. An answer is the code in `code` style; a question with several answers takes codes joined with +.\n")
+        for n, q in enumerate(questions, 1):
+            first = " (first round)" if q["id"] in explore.FIRST_ROUND else ""
+            print(f"{n}. **{q['ask']}** `{q['id']}`{first}{' (several answers allowed)' if q['multi'] else ''}")
+            for o in q["options"]:
+                print(f"   - `{o['id']}` {o['label']}")
+        print("\nExample: `explore --answer decision=prove --answer size=m --answer footprint=national --answer ads_now=off`")
+        return
+    try:
+        r = api.explore_recommend(answers)
+    except ValueError as e:
+        sys.exit(str(e))
+    if a.out:
+        write(Path(a.out) / "explore.json", json.dumps(r, indent=1))
+    if a.json:
+        print(json.dumps(r, indent=1))
+        return
+    by_id = {q["id"]: q for q in questions}
+    lines = ["# The test that fits", ""]
+    best = r["recommended"]
+    if best:
+        lines += _test_md(best) + [""]
+        if r["gap"]:
+            lines += [f"**The gap.** {r['gap']}"] + ([f"The nearest test that can give a firm result: {r['nearest']['name']}. "
+                                                       f"In the way: {' '.join(r['nearest']['blocked'] or r['nearest']['first'])}"]
+                                                      if r.get("nearest") else []) + [""]
+    elif r["nothing_fits"]:
+        lines += [f"**No test fits yet.** {r['nothing_fits']}", ""]
+        if r.get("nearest"):
+            lines += ["The nearest test:", ""] + _test_md(r["nearest"], cli=False) + [""]
+    else:
+        lines += [f"Not enough answers yet. Ask: {', '.join(by_id[q]['ask'] for q in explore.FIRST_ROUND if q in r['missing'])}", ""]
+    if r["brief"]["advice"]:
+        lines += ["## For the people who decide", ""] + [f"- {x}" for x in r["brief"]["advice"]] + [""]
+    if r["alternatives"]:
+        lines += ["## Other tests that can work", ""]
+        for t in r["alternatives"]:
+            lines += _test_md(t) + [""]
+    if r["ruled_out"]:
+        lines += ["## Tests that cannot work, and why", ""] + [f"- **{t['name']}**: {' '.join(t['blocked'])}" for t in r["ruled_out"]] + [""]
+    if r["missing"] and r["ready"]:
+        lines += ["## Still open", "", "These answers can change the recommendation:", ""]
+        lines += [f"- {by_id[q]['ask']} `{q}`" for q in r["missing"]] + [""]
+    if a.out:
+        write(Path(a.out) / "explore.md", "\n".join(lines) + "\n")
+    print("\n".join(lines))
+
+
+# ---------------------------------------------------------------------------- household tests (METHODOLOGY §20)
+
+def _size_cfg(a) -> dict:
+    if a.baseline_rate is None and a.weekly_rate is None:
+        sys.exit("Give --baseline-rate (the share of households that buy during the test with no ads), or --weekly-rate "
+                 "(the share that buys in one week).")
+    weeks = getattr(a, "weeks", 4) + getattr(a, "cooldown", 0) / 7
+    return {"households": a.households, "baseline_rate": a.baseline_rate, "weekly_rate": a.weekly_rate, "weeks": weeks,
+            "reach": a.reach, "reached_rate": getattr(a, "reached_rate", None), "control_share": a.control_share}
+
+
+def _sizing_md(z: dict) -> list:
+    reach = z["chosen"].get("reach")
+    head = "| Control share | Buyers expected in control | Holdout: lift for a firm result | Holdout: lift for a direction |"
+    sep = "|---|---|---|---|"
+    if reach:
+        head += " Ghost bidding: lift for a firm result | Ghost bidding: lift for a direction |"
+        sep += "---|---|"
+    rows = []
+    for t in z["table"]:
+        row = (f"| {pct(t['control_share'], 0)} | {num(t['expected_buyers']['control'])} | {pct(t['all']['mde'])} | "
+               f"{pct(t['all']['mde_directional'])} |")
+        if reach:
+            row += f" {pct(t['reached']['mde'])} | {pct(t['reached']['mde_directional'])} |"
+        rows.append(row + (" ⚠ too few buyers" if t["too_few_buyers"] else ""))
+    c = z["chosen"]
+    out = [f"{num(c['households'])} households; {pct(z['baseline_rate'], 2)} of them buy during the test with no ads"
+           + (f"; the ads reach {pct(reach, 0)} of households" if reach else "") + ".", "", head, sep, *rows, "",
+           "Lift for a firm result: the smallest lift that the test finds 80% of the time on its 90% range. Lift for a direction: "
+           "the same on the 80% range. A smaller true lift will probably show as \"only noise\"."]
+    if reach:
+        out += ["", f"Holdout lifts are for all households. Ghost bidding lifts are for the households that the ads reach. With a "
+                    f"{pct(c['control_share'], 0)} control group, a holdout needs a lift of {pct(c['all']['holdout_needs_on_reached'])} among "
+                    f"reached households, and ghost bidding needs {pct(c['reached']['mde'])}."]
+    return out
+
+
+def cmd_household_size(a) -> None:
+    from fosit import api
+    try:
+        z = api.household_size(_size_cfg(a))
+    except ValueError as e:
+        sys.exit(str(e))
+    print("\n".join(["# What a household test can see", "", *_sizing_md(z)]))
+
+
+def cmd_household_plan(a) -> None:
+    from fosit import api
+    import fosit
+    if not a.confirm_blocking:
+        sys.exit("The vendor must confirm that it can keep the control households without the ads" +
+                 (", and that it can log ghost ads" if a.design == "ghost" else "") + ". Ask, then pass --confirm-blocking.")
+    if a.basis in ("min_lift", "target_icpa") and not a.target:
+        sys.exit(f"--basis {a.basis} needs --target (min_lift: a share, 0.05 = 5%; target_icpa: a cost per extra buyer).")
+    start = date.fromisoformat(a.test_start)
+    end = start + timedelta(days=a.weeks * 7 - 1)
+    sizing = None
+    rate = None
+    if a.households and (a.baseline_rate is not None or a.weekly_rate is not None):
+        sizing = api.household_size(_size_cfg(a))
+        rate = sizing["baseline_rate"]
+    cfg = {"design": {"holdout": "household_holdout", "ghost": "ghost_bidding"}[a.design], "test_name": a.name.strip(),
+           "advertiser_label": (a.advertiser or "").strip() or None, "currency": a.currency, "test_start": start.isoformat(),
+           "test_end": end.isoformat(), "cooldown_end": (end + timedelta(days=a.cooldown)).isoformat(),
+           "control_share": a.control_share, "segments": [x.strip() for x in (a.segments or "").split(",") if x.strip()],
+           "basis": a.basis, "min_lift": a.target if a.basis == "min_lift" else None,
+           "target_icpa": a.target if a.basis == "target_icpa" else None, "households": a.households, "baseline_rate": rate,
+           "reach": a.reach, "blocking_confirmed": True}
+    tool = {"name": "FOSIT", "version": fosit.__version__, "core_sha256": core_sha256()}
+    try:
+        c = api.household_commitment(cfg, tool, datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
+    except ValueError as e:
+        sys.exit(str(e))
+    h = plan_hash(c)
+    plan = {"fosit_plan_version": "1.0", "commitment": c, "hash": {"algorithm": "SHA-256", "canonicalization": "RFC8785", "value": h},
+            "appendix": {"note": "Sizing diagnostics. Not part of the fingerprint; safe to delete before sharing.",
+                         "sizing": sizing, "made_with": f"FOSIT skill CLI, engine {FOSIT_REF}"}}
+    out = Path(a.out)
+    slug = "".join(ch if ch.isalnum() else "-" for ch in a.name.lower()).strip("-")[:40] or "plan"
+    plan_path = out / f"{slug}-{h[:8]}.fosit-plan.json"
+    write(plan_path, json.dumps(plan, indent=2))
+    md = api.household_plan_markdown(c, h)
+    if sizing:
+        md += "\n## What the test can see\n\n" + "\n".join(_sizing_md(sizing)) + "\n"
+    write(out / "plan-summary.md", md)
+    write(out / "plan.html", api.household_plan_html(c, h))
+    dd = c["dates"]
+    write(out / "email.txt",
+          f"Subject: Locked test plan: {a.name} (fingerprint {h[:8].upper()})\n\nHi all,\n\nAttached is the locked plan for \"{a.name}\" "
+          f"(plan file and summary). Ads run {dd['test_start']} to {dd['test_end']}. {pct(c['design']['control_share'], 0)} of households, "
+          f"chosen at random, get no ads until {dd['cooldown_end']}.\n\nPlan fingerprint (SHA-256):\n{h}\n\nPlease confirm that you can "
+          "keep the control households without the ads" + (" and log the ghost ads" if a.design == "ghost" else "") +
+          ". When we read the results, this fingerprint is checked to show the plan wasn't changed.\n\n"
+          "Open plan.html (attached) for the plan on one page.\n")
+    print(md)
+    if sizing and sizing["chosen"]["too_few_buyers"]:
+        print("⚠ The control group is expected to have under 30 buyers. A test this small will most likely show only noise. "
+              "Use a larger control share, a longer test, or more households.\n")
+    print(f"Wrote {plan_path}, {out / 'plan-summary.md'}, {out / 'plan.html'} and {out / 'email.txt'}.")
+    print("Send the plan file, plan.html and the fingerprint to the advertiser and the vendor BEFORE the first ad: that email is the proof the plan came first.")
+
+
+def cmd_household_read(a) -> None:
+    from fosit import api
+    plan = json.loads(Path(a.plan).read_text()) if a.plan else None
+    c = plan["commitment"] if plan else None
+    if c and (c.get("design") or {}).get("unit") != "household":
+        sys.exit("This plan is a test with markets. Read it with `read`.")
+    text = lambda path: Path(path).read_text(encoding="utf-8-sig")
+    given = [bool(a.summary), bool(a.households), bool(a.exposures or a.purchases)]
+    if sum(given) != 1:
+        sys.exit("Give one kind of data: --summary (counts for each group), --households (one row for each household), or "
+                 "--exposures with --purchases (the logs).")
+    if a.summary:
+        level, files, window = "summary", {"summary": text(a.summary)}, None
+    elif a.households:
+        level, files, window = "households", {"households": text(a.households)}, None
+    else:
+        if not (a.exposures and a.purchases):
+            sys.exit("The logs need --exposures and --purchases.")
+        level = "logs"
+        files = {"exposures": text(a.exposures), "purchases": text(a.purchases), "assignment": text(a.assignment) if a.assignment else None}
+        d = (c or {}).get("dates", {})
+        window = {"start": a.start or d.get("test_start"), "end": a.end or d.get("cooldown_end"), "ads_end": a.ads_end or d.get("test_end")}
+    loaded = api.household_load(level, files, window)
+    if not loaded["ok"]:
+        print(issues_md(loaded["issues"]))
+        sys.exit("The data has errors.")
+    warnings = [i for i in loaded["issues"] if i["severity"] != "error"]
+    # plan match: as for a test with markets, the fingerprint from the pre-launch email is the proof
+    plan_ok, match = None, None
+    if plan:
+        h = plan_hash(c)
+        if h != plan["hash"]["value"]:
+            plan_ok, match = False, ("fail", "The plan file was edited after it was locked. This is NOT THE PRE-REGISTERED ANALYSIS.")
+        elif not a.fingerprint:
+            match = ("warn", "No fingerprint given. Pass the one from the pre-launch email (--fingerprint) to prove the plan wasn't changed.")
+        else:
+            g = a.fingerprint.replace(" ", "").lower()
+            ok = h == g if len(g) == 64 else h.startswith(g)
+            plan_ok = ok
+            match = (("pass" if len(g) == 64 else "warn") if ok else "fail",
+                     ("Exactly the plan fingerprinted before launch." if len(g) == 64 else "Matches the short code only.") if ok else
+                     "Does NOT match the pre-launch fingerprint: NOT THE PRE-REGISTERED ANALYSIS.")
+    else:
+        match = ("warn", "No plan was locked before this test. Every result is a direction at most.")
+    design = {"holdout": "household_holdout", "ghost": "ghost_bidding", None: None}[a.design]
+    r = api.household_read(c, {"design": design, "control_share": a.control_share, "spend": a.spend, "attributed": a.attributed,
+                               "today": a.today or date.today().isoformat(), "plan_ok": plan_ok})
+    if not r["ok"]:
+        sys.exit("Can't read this test: " + " ".join(r["errors"]))
+    r["checks"] = [{"id": "plan_match", "title": "Plan match", "status": match[0], "detail": match[1], "blocking": match[0] == "fail"}] + r["checks"]
+    r["checks"].append({"id": "other_changes", "title": "Other changes", "blocking": False, **(
+        {"status": "warn", "detail": "Not confirmed. Ask the vendor if the two groups got the same targeting, bids and frequency limits, "
+                                     "and if any other campaign treated them differently."} if a.other_changes is None else
+        {"status": "pass", "detail": "Confirmed: the two groups were treated the same in every other way."}
+        if a.other_changes.strip().lower() in ("none", "no") else {"status": "warn", "detail": f"Reported: {a.other_changes}"})})
+    title = (c or {}).get("test_name") or a.name
+    md = api.household_markdown(r, c, title)
+    if warnings:
+        md += "\n## Notes on the data\n\n" + issues_md(warnings)
+    out = Path(a.out)
+    write(out / "report.md", md)
+    write(out / "report.html", api.household_html(r, c, title))
+    write(out / "results.csv", r["csv"])
     write(out / "results.json", json.dumps(r, indent=1))
-    write(out / "report.html", api.results_html(plan, r, geo_names(c["geo"]["unit"]), r["all_checks"], a.level, plan_ok))
+    print(md)
+    print(f"Wrote {out / 'report.md'}, {out / 'report.html'}, {out / 'results.csv'} and {out / 'results.json'}.")
+
+
+# ---------------------------------------------------------------------------- look back (METHODOLOGY §22)
+
+def _ids(text: str) -> list:
+    """Market ids from a comma-separated list, or from a file with one id on each line (a header `geo_id` is skipped)."""
+    if Path(text).is_file():
+        rows = [ln.split(",")[0].strip() for ln in Path(text).read_text(encoding="utf-8-sig").splitlines()]
+        return [x for x in rows if x and x.lower() != "geo_id"]
+    return [x.strip() for x in text.split(",") if x.strip()]
+
+
+def cmd_lookback(a) -> None:
+    from fosit import api
+    loaded = load_sales(a.sales, a.unit)
+    if not loaded["ok"]:
+        print(issues_md(loaded["issues"]))
+        sys.exit("The sales file has errors; run `check` and fix them first.")
+    groups = []
+    for g in a.group or []:
+        label, sep, ids = g.partition(":")
+        if not sep:
+            sys.exit("--group takes Label:ID,ID,... for example \"Vendor A:CA,TX\".")
+        groups.append({"label": label.strip(), "geo_ids": _ids(ids)})
+    if a.test_markets:
+        groups.append({"label": a.label, "geo_ids": _ids(a.test_markets)})
+    if not groups:
+        sys.exit("Name the markets that got the change: --test-markets ID,ID,... (or --group Label:ID,ID for each group).")
+    usual = {}
+    for kv in a.usual_spend or []:
+        label, sep, v = kv.rpartition("=")
+        usual[label.strip() if sep else groups[0]["label"]] = float(v)
+    cfg = {"cells": groups, "test_start": a.test_start, "test_end": a.test_end, "cooldown_days": a.cooldown,
+           "control": _ids(a.control) if a.control else None, "excluded": [e.partition(":")[0].strip() for e in a.exclude or []],
+           "kpi": a.kpi, "currency": a.currency, "unit": a.unit, "name": a.name, "change": a.change, "usual_spend": usual,
+           "max_drop": a.max_drop, "seed": 0, "core_sha256": core_sha256(),
+           "created_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
+    try:
+        c = api.lookback_plan(cfg)
+        if a.spend:
+            info = api.load_spend(Path(a.spend).read_text(encoding="utf-8-sig"), c)
+            if not info["ok"]:
+                print(issues_md(info["issues"]))
+                sys.exit("The spend & delivery file has errors.")
+        r = api.lookback_read(cfg, a.today or date.today().isoformat())
+    except ValueError as e:
+        sys.exit(str(e))
+    if not r["ok"]:
+        sys.exit("Can't read these markets with this data: " + " ".join(r["errors"]))
+    c = r["commitment"]
+    checks = [("WARN", "No locked plan", r["lookback_note"])]
+    checks += [({"pass": "PASS", "warn": "WARN", "fail": "FAIL"}[ch["status"]], ch["title"], ch["detail"]) for ch in r["checks"]]
+    if a.other_changes is None:
+        checks.append(("WARN", "Other changes", "Not confirmed. Ask why these markets got the change and the others did not. If the "
+                       "reason is linked to sales (a store opening, a local promotion, a strong market), the result is not about the ads."))
+    elif a.other_changes.strip().lower() in ("none", "no"):
+        checks.append(("PASS", "Other changes", "Confirmed: nothing else changed differently across markets."))
+    else:
+        checks.append(("WARN", "Other changes", f"Reported: {a.other_changes}"))
+    plan = {"fosit_plan_version": "1.0", "commitment": c, "hash": {"algorithm": "none", "value": ""}, "appendix": {}}
+    lines = report_lines(a, plan, r, "", checks, c["currency"], str(r["decision_level"]), lookback=True)
+    lines[2:2] = [f"**A look back, not a test.** {r['lookback_note']}", ""]
+    out = Path(a.out)
+    r["all_checks"] = [{"status": s_.lower(), "title": t, "detail": d_} for s_, t, d_ in checks]
+    write(out / "report.md", "\n".join(lines) + "\n")
+    write(out / "results.csv", r["csv"])
+    write(out / "results.json", json.dumps(r, indent=1))
+    write(out / "report.html", api.results_html(plan, r, geo_names(a.unit), r["all_checks"], a.level, True))
     print("\n".join(lines[: lines.index("## Per cell")]))
     print(f"\nWrote {out / 'report.md'}, {out / 'report.html'} (interactive), {out / 'results.csv'} and {out / 'results.json'}.")
+    print("Next: plan a test with these markets in mind, and lock it before the next flight. A locked plan can give proof.")
 
 
 def geo_names(unit: str) -> dict:
@@ -761,9 +1200,13 @@ def cmd_anatomy(a) -> None:
 
 
 def main() -> None:
-    p = argparse.ArgumentParser(description="FOSIT geo-lift tests from the command line.")
+    p = argparse.ArgumentParser(description="FOSIT incrementality tests from the command line.")
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("setup", help="install or check the engine")
+    s = sub.add_parser("explore", help="the interview: with no answers, the questions; with answers, the test that fits")
+    s.add_argument("--answer", action="append", help="question=answer, repeatable; several answers joined with +, e.g. vendor_can=geo+households")
+    s.add_argument("--answers", help="the answers as JSON, or a JSON file")
+    s.add_argument("--json", action="store_true", help="print JSON, not Markdown"); s.add_argument("--out")
     s = sub.add_parser("check", help="validate a daily sales-by-market file")
     s.add_argument("sales"); s.add_argument("--unit", choices=["cbsa", "state", "custom"], required=True)
     s = sub.add_parser("orders", help="turn an order export with ZIP codes into daily sales by market")
@@ -782,7 +1225,12 @@ def main() -> None:
                         "(METHODOLOGY §14.5). If unsure, choose long: the test takes longer, but the error is smaller.")
     s.add_argument("--cells", type=int, help="number of cells (cells: 1-6, default 2; split: vendors 2-4)")
     s.add_argument("--labels", help="comma-separated cell names, e.g. 'Vendor A,Vendor B'")
-    s.add_argument("--budget", type=float, required=True, help="total budget during the test")
+    s.add_argument("--budget", type=float, required=True,
+                   help="total budget during the test; with --change, the planned change in spend in the test markets")
+    s.add_argument("--change", choices=["launch", "heavy_up", "cut", "pause", "other"], default="launch",
+                   help="what the test changes in its markets (METHODOLOGY §21). launch: the ads run there and nowhere else. "
+                        "heavy_up: more spend. cut: less spend. pause: no ads. other: a new targeting, creative or frequency. "
+                        "In every kind but launch, the control markets keep their usual ads (--design cells).")
     s.add_argument("--split", help="budget split per cell in percent, e.g. 50,50")
     s.add_argument("--currency", default="USD"); s.add_argument("--kpi", choices=["orders", "revenue"], default="orders")
     s.add_argument("--test-start", required=True, help="first day of ads, YYYY-MM-DD")
@@ -802,6 +1250,12 @@ def main() -> None:
     s.add_argument("--basis", choices=["planned_mde", "target_icpa", "breakeven_iroas"], default="planned_mde")
     s.add_argument("--target", type=float, help="target iCPA or break-even iROAS, with --basis")
     s.add_argument("--ads-before", choices=["off", "always_on"], help="holdout designs: campaign status during the history")
+    s.add_argument("--usual-spend", help="--change tests: what each market set in designs.md would get during the test with no "
+                                         "test, comma-separated")
+    s.add_argument("--usual-spend-national", type=float, help="--change tests: the usual spend in all markets during the test; "
+                                                              "FOSIT shares it out by each market set's share of sales")
+    s.add_argument("--max-drop", type=float, help="--change cut|pause: the largest drop in sales that the business accepts, "
+                                                  "as a share (0.03 = 3%%). The test must rule out a drop of this size to call the cut safe.")
     s.add_argument("--coin-flip", action="store_true", help="let a fair coin decide which cell gets which market set")
     s.add_argument("--confirm-targeting", action="store_true", help="every vendor confirmed it can target its markets")
     s.add_argument("--read-url", help="link people should use to read results later (goes into the email)")
@@ -816,6 +1270,58 @@ def main() -> None:
     s.add_argument("--today"); s.add_argument("--out", required=True)
     s.add_argument("--level", choices=["brief", "guided", "full"], default="guided",
                    help="detail shown first in report.html: brief (leaders), guided (marketers), full (analysts)")
+    def sizing_args(s, need: bool) -> None:
+        s.add_argument("--households", type=float, required=need, help="all households in the test (both groups)")
+        s.add_argument("--baseline-rate", type=float, help="share of households that buy during the test with no ads (0.02 = 2%%)")
+        s.add_argument("--weekly-rate", type=float, help="share of households that buy in one week; FOSIT works out the test's rate")
+        s.add_argument("--weeks", type=int, default=4, help="weeks of ads")
+        s.add_argument("--cooldown", type=int, default=7, help="days after the ads in which purchases still count")
+        s.add_argument("--reach", type=float, help="share of households that the ads reach (needed to size ghost bidding)")
+        s.add_argument("--control-share", type=float, default=0.2, help="share of households with no ads")
+    s = sub.add_parser("household-size", help="what a household holdout or a ghost-bidding test can see, before it runs")
+    sizing_args(s, True)
+    s.add_argument("--reached-rate", type=float, help="purchase rate of reached households with no ads, if it differs")
+    s = sub.add_parser("household-plan", help="lock a household holdout or ghost-bidding plan")
+    s.add_argument("--design", choices=["holdout", "ghost"], required=True)
+    s.add_argument("--name", required=True); s.add_argument("--advertiser"); s.add_argument("--currency", default="USD")
+    s.add_argument("--test-start", required=True, help="first day of ads, YYYY-MM-DD")
+    sizing_args(s, False)
+    s.add_argument("--segments", help="segments named before the test, comma-separated (others are a direction at most)")
+    s.add_argument("--basis", choices=["planned_mde", "min_lift", "target_icpa"], default="planned_mde",
+                   help="what counts as a useful effect: the lift the test was sized to see, a smallest lift, or a cost per extra buyer")
+    s.add_argument("--target", type=float, help="with --basis min_lift: the lift (0.05 = 5%%); with target_icpa: the cost")
+    s.add_argument("--confirm-blocking", action="store_true",
+                   help="the vendor confirmed it can keep the control households without the ads (and log ghost ads)")
+    s.add_argument("--out", required=True)
+    s = sub.add_parser("household-read", help="read a household test: a locked plan, or data with no plan (a direction at most)")
+    s.add_argument("--plan", help="the locked plan; without it every result is a direction at most")
+    s.add_argument("--summary", help="CSV with one row for each group: group, households, buyers [...]")
+    s.add_argument("--households", help="CSV with one row for each household: household_id, group, orders [...]")
+    s.add_argument("--exposures", help="exposure log: household_id, date, type (ad | ghost)")
+    s.add_argument("--purchases", help="purchase log: household_id, date [, revenue]"); s.add_argument("--assignment")
+    s.add_argument("--start"); s.add_argument("--end"); s.add_argument("--ads-end")
+    s.add_argument("--design", choices=["holdout", "ghost"], help="with no plan: the kind of test")
+    s.add_argument("--control-share", type=float, help="with no plan: the share of households that was to get no ads")
+    s.add_argument("--spend", type=float, help="what the ads cost during the test (media, or the commission you paid)")
+    s.add_argument("--attributed", type=float, help="buyers that the vendor's report credits to the ads, to compare")
+    s.add_argument("--fingerprint", help="the fingerprint from the pre-launch email")
+    s.add_argument("--other-changes", help="'none', or what differed between the two groups besides the ads")
+    s.add_argument("--name", default="Household test"); s.add_argument("--today"); s.add_argument("--out", required=True)
+    s = sub.add_parser("lookback", help="read markets that already differed, with no locked plan: a direction at most")
+    s.add_argument("sales"); s.add_argument("--unit", choices=["cbsa", "state", "custom"], required=True)
+    s.add_argument("--test-markets", help="markets that got the change: ID,ID,... or a file with one id on each line")
+    s.add_argument("--label", default="Test markets")
+    s.add_argument("--group", action="append", help="for several groups: Label:ID,ID,... (repeatable)")
+    s.add_argument("--control", help="control markets (default: every other market)")
+    s.add_argument("--exclude", action="append", help="market to leave out (repeatable)")
+    s.add_argument("--test-start", required=True); s.add_argument("--test-end", required=True)
+    s.add_argument("--cooldown", type=int, default=7)
+    s.add_argument("--change", choices=["launch", "heavy_up", "cut", "pause", "other"], default="launch")
+    s.add_argument("--usual-spend", action="append", help="Label=amount: the group's spend with no change (heavy_up, cut)")
+    s.add_argument("--max-drop", type=float); s.add_argument("--spend", help="spend & delivery CSV")
+    s.add_argument("--kpi", choices=["orders", "revenue"], default="orders"); s.add_argument("--currency", default="USD")
+    s.add_argument("--name", default="Look back"); s.add_argument("--other-changes"); s.add_argument("--today")
+    s.add_argument("--level", choices=["brief", "guided", "full"], default="guided"); s.add_argument("--out", required=True)
     s = sub.add_parser("anatomy", help="write the interactive HTML page for a plan work folder, a plan, or a plan + results")
     s.add_argument("source", help="a plan work folder (from plan), or a .fosit-plan.json file")
     s.add_argument("--results", help="results.json from read: makes the results page")
@@ -824,7 +1330,9 @@ def main() -> None:
     a = p.parse_args()
     ensure_engine()
     {"setup": cmd_setup, "check": cmd_check, "orders": cmd_orders, "sample": cmd_sample, "plan": cmd_plan,
-     "lock": cmd_lock, "verify": cmd_verify, "read": cmd_read, "anatomy": cmd_anatomy}[a.cmd](a)
+     "lock": cmd_lock, "verify": cmd_verify, "read": cmd_read, "anatomy": cmd_anatomy, "explore": cmd_explore,
+     "household-size": cmd_household_size, "household-plan": cmd_household_plan, "household-read": cmd_household_read,
+     "lookback": cmd_lookback}[a.cmd](a)
 
 
 if __name__ == "__main__":
