@@ -10,8 +10,15 @@ import { INITIAL_THEME, OPEN_READ, scrollToTop } from "./embed";
 import { ConsultButton } from "./components/Consult";
 import type { LockedPlan } from "./lib/plan";
 import { LevelProvider, LevelSwitch } from "./lib/level";
+import { Explore } from "./explore/Explore";
+import type { Start } from "./explore/types";
+import { HouseholdModule, type HouseholdDesign } from "./household/HouseholdModule";
+import { LookbackModule } from "./lookback/LookbackModule";
+import type { PlanPreset } from "./plan/state";
 
-type Screen = "why" | "plan" | "read";
+// why -> explore (the interview) -> plan -> read, for a test with markets. A household test (METHODOLOGY §20) and a
+// look back (§22) have their own screens; the interview and the Read screen lead to them.
+type Screen = "why" | "explore" | "plan" | "read" | "household" | "lookback";
 type Theme = "system" | "light" | "dark";
 
 function loadTheme(): Theme {
@@ -27,6 +34,9 @@ export function App() {
   const [screen, setScreen] = useState<Screen>(OPEN_READ ? "read" : "why");
   const [lockedPlan, setLockedPlan] = useState<LockedPlan | null>(null);
   const [sample, setSample] = useState(false);
+  const [preset, setPreset] = useState<PlanPreset | null>(null);        // from the interview: the test type to plan
+  const [planKey, setPlanKey] = useState(0);
+  const [household, setHousehold] = useState<{ design: HouseholdDesign; tab: "plan" | "read" }>({ design: "household_holdout", tab: "plan" });
   const [theme, setTheme] = useState<Theme>(loadTheme);
 
   useEffect(() => {
@@ -56,8 +66,26 @@ export function App() {
 
   const go = (s: Screen, withSample = false) => {
     setSample(withSample);
+    if (s === "plan") setPreset(null);
     setScreen(s);
     scrollToTop();
+  };
+  /** Start the test that the interview recommends. */
+  const start = (to: Start) => {
+    if (to.screen === "plan") {
+      setSample(false);
+      setPreset(to.preset);
+      setPlanKey((k) => k + 1);
+      setScreen("plan");
+      scrollToTop();
+    } else if (to.screen === "household") {
+      setHousehold({ design: to.design, tab: "plan" });
+      go("household");
+    } else go("lookback");
+  };
+  const readHousehold = () => {
+    setHousehold((h) => ({ ...h, tab: "read" }));
+    go("household");
   };
   const readPlan = (p: LockedPlan) => {
     setLockedPlan(p);
@@ -83,6 +111,7 @@ export function App() {
             <span>FOSIT <small>Free Open-Source Incrementality Tool</small></span>
           </button>
           <div className="row">
+            <button className="btn-ghost small" onClick={() => go("explore")} aria-current={screen === "explore" ? "page" : undefined}>Find your test</button>
             <button className={`btn-ghost small ${screen === "plan" ? "" : ""}`} onClick={() => go("plan")} aria-current={screen === "plan" ? "page" : undefined}>Plan</button>
             <button className="btn-ghost small" onClick={() => go("read")} aria-current={screen === "read" ? "page" : undefined}>Read</button>
             <LevelSwitch />
@@ -97,9 +126,13 @@ export function App() {
         </div>
       </header>
       <main id="main" className="page">
-        {screen === "why" && <Why onPlan={(s) => go("plan", s)} onRead={() => go("read")} />}
-        {screen === "plan" && <PlanWizard startWithSample={sample} onRead={readPlan} />}
-        {screen === "read" && <ReadModule key={lockedPlan?.hash.value ?? "empty"} initialPlan={lockedPlan} />}
+        {screen === "why" && <Why onFind={() => go("explore")} onPlan={(s) => go("plan", s)} onRead={() => go("read")}
+          onHousehold={() => start({ screen: "household", design: "household_holdout" })} onLookback={() => go("lookback")} />}
+        {screen === "explore" && <Explore onStart={start} onSkip={() => go("plan")} />}
+        {screen === "plan" && <PlanWizard key={planKey} startWithSample={sample} preset={preset} onRead={readPlan} onFind={() => go("explore")} />}
+        {screen === "read" && <ReadModule key={lockedPlan?.hash.value ?? "empty"} initialPlan={lockedPlan} onHousehold={readHousehold} onLookback={() => go("lookback")} />}
+        {screen === "household" && <HouseholdModule key={`${household.design}-${household.tab}`} design={household.design} tab={household.tab} />}
+        {screen === "lookback" && <LookbackModule onPlan={() => go("plan")} />}
       </main>
       <footer className="footer">
         <div className="footer-inner">

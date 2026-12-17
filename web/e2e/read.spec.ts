@@ -71,6 +71,51 @@ test("a plan changed after launch is caught and the report is watermarked", asyn
   await expect(page.locator(".check-tile.fail")).toContainText("Plan match");
 });
 
+// METHODOLOGY §19.1: a plan that does not match its fingerprint is a ceiling, and the engine sets it. The screen, the
+// HTML report and the PDF then say the same thing: a direction, not proof. A change that the person reports is a
+// warning in the checks, not a ceiling.
+test("a wrong fingerprint makes every result a direction at most; the right one gives the firm result back", async ({ page }) => {
+  const plan = JSON.parse(readFileSync(join(EXAMPLE, "plan.fosit-plan.json"), "utf8"));
+  await page.goto("/");
+  await page.getByRole("button", { name: "Read", exact: true }).click();
+  await page.getByRole("button", { name: /Try it with the example/ }).click();
+  const run = page.getByRole("button", { name: "Run the analysis" });
+  await expect(run).toBeEnabled({ timeout: 240_000 });
+  const pasted = page.getByLabel(/Paste the fingerprint/);
+  await pasted.fill("0".repeat(64));
+  await expect(page.getByText("This isn't the plan that was locked before launch.")).toBeVisible();
+  await run.click();
+  await expect(page.getByText("NOT THE PRE-REGISTERED ANALYSIS").first()).toBeVisible({ timeout: 300_000 });
+  await expect(page.locator(".check-tile.fail")).toContainText("Plan match");
+  await page.getByLabel("No, nothing else changed differently").check();
+  const answer = page.locator("section", { has: page.getByRole("heading", { name: "The answer" }) });
+  await expect(answer.getByText(/Vendor A: the numbers point to about [\d,]+ extra orders/)).toBeVisible();
+  await expect(answer.getByText(/caused about/)).toHaveCount(0);
+  await expect(answer.locator(".verdict").first()).toHaveText(/Direction only/);
+  for (const badge of await page.getByTestId("evidence").all()) await expect(badge).not.toHaveText(/Firm/);
+  await expect(page.locator("main")).not.toContainText(/ drove /);
+  await expect(answer.getByText(/the plan does not match the fingerprint from before the test/).first()).toBeVisible();
+  const [html] = await Promise.all([page.waitForEvent("download"), page.getByTestId("report-html").click()]);
+  const report = readFileSync((await html.path())!, "utf8");
+  expect(report).toContain("the numbers point to about");
+  expect(report).not.toContain("Vendor A caused about");
+  expect(report).toContain('"plan_ok":false');
+
+  // the plan check is part of the read: a new fingerprint takes the old result off the screen
+  await pasted.fill(plan.hash.value);
+  await expect(page.getByTestId("read-stale")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "The answer" })).toHaveCount(0);
+  await run.click();
+  await expect(page.getByText("The plan is exactly the one fingerprinted before launch.")).toBeVisible({ timeout: 300_000 });
+  await expect(page.getByTestId("read-stale")).toHaveCount(0);
+  // "something changed" is a warning, not a ceiling: the result keeps its grade, and the check says what was reported
+  await page.getByLabel("Yes, something changed").check();
+  await page.getByLabel("What changed").fill("a sale in two markets");
+  await expect(answer.getByText(/Vendor A caused about [\d,]+ extra orders/)).toBeVisible();
+  await expect(answer.getByTestId("evidence").first()).toHaveText(/Firm/);
+  await expect(page.locator(".check-tile.warn", { hasText: "Other changes" })).toContainText("a sale in two markets");
+});
+
 test.describe("on a phone in dark mode", () => {
   test.use({ viewport: { width: 390, height: 844 }, colorScheme: "dark", hasTouch: true });
   test("Read results fit the screen", async ({ page }) => {

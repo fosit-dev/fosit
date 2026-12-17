@@ -10,6 +10,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -57,9 +58,37 @@ def write_bundle(zip_path):
         return hashlib.sha256(f.read()).hexdigest(), listed
 
 
+def write_explore(digest):
+    """The interview's questions (core/fosit/explore.py), written next to the bundle as public/fosit-explore.json.
+
+    The app shows the first question from this file at once, while the engine (about 30 MB) loads in the background.
+    The words come from the engine at build time; the app holds no copy of them. `core_sha256` ties the file to the
+    bundle, and the app asks the engine itself when the two do not match or the file is missing."""
+    path = os.path.join(OUT, "fosit-explore.json")
+    keep = sys.dont_write_bytecode
+    try:
+        sys.path.insert(0, CORE)
+        sys.dont_write_bytecode = True      # reading the engine must leave no files in /core
+        from fosit import explore
+        data = {"core_sha256": digest, "first_round": list(explore.FIRST_ROUND), "questions": explore.QUESTIONS}
+    except Exception as e:      # an engine without the interview, or one that needs packages this Python lacks
+        if os.path.exists(path):
+            os.remove(path)
+        print(f"no fosit-explore.json ({e}); the app will ask the engine for the questions")
+        return
+    finally:
+        sys.dont_write_bytecode = keep
+        if sys.path and sys.path[0] == CORE:
+            sys.path.pop(0)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=1, ensure_ascii=False)
+    print(f"fosit-explore.json: {len(data['questions'])} questions, first round {', '.join(data['first_round'])}")
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
     digest, listed = write_bundle(os.path.join(OUT, "fosit-core.zip"))
+    write_explore(digest)
     namespace = {}
     with open(os.path.join(CORE, "fosit", "__init__.py")) as f:
         exec(f.read(), namespace)

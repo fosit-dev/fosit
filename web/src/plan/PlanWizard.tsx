@@ -11,7 +11,7 @@ import { StepFind } from "./StepFind";
 import { StepLock } from "./StepLock";
 import { StepMarkets, StepTiming } from "./StepsMarketsTiming";
 import { StepTemplate, StepTest, templateStepProblems, testStepProblems } from "./StepsSetup";
-import { STEPS, budgets, crossoverSetup, initialState, isCrossover, isHoldout, preDays, searchKey, type GeoRow, type LoadedData, type PlanState, type Summary } from "./state";
+import { STEPS, budgets, crossoverSetup, isCrossover, isHoldout, preDays, presetState, searchKey, type GeoRow, type LoadedData, type PlanPreset, type PlanState, type Summary } from "./state";
 
 type LoadResult = { ok: boolean; summary: Summary | null; geos: GeoRow[]; issues: Issue[] };
 /** The raw text behind the loaded data, kept in memory only, so we can re-validate (e.g. after a unit change or cancel). */
@@ -19,8 +19,11 @@ type Raw = { kind: "kpi" | "orders"; text: string; mapping?: string; meta: Omit<
 
 const countRows = (text: string) => Math.max(0, text.trimEnd().split(/\r?\n/).length - 1);
 
-export function PlanWizard({ startWithSample, onRead }: { startWithSample: boolean; onRead?: (plan: LockedPlan) => void }) {
-  const [s, setState] = useState<PlanState>(initialState);
+/** `preset`: the test that the interview ("Find your test") recommends; the wizard opens on it. */
+export function PlanWizard({ startWithSample, preset, onRead, onFind }: {
+  startWithSample: boolean; preset?: PlanPreset | null; onRead?: (plan: LockedPlan) => void; onFind?: () => void;
+}) {
+  const [s, setState] = useState<PlanState>(() => presetState(preset));
   const [step, setStep] = useState(startWithSample ? 2 : 0);
   const [maxStep, setMaxStep] = useState(step);
   const [busy, setBusy] = useState(false);
@@ -126,7 +129,7 @@ export function PlanWizard({ startWithSample, onRead }: { startWithSample: boole
       if (!isCrossover(s) && !isHoldout(s) && result.donor_scale !== "cell_level")
         throw new Error("this page and its engine are from different versions. Reload the page and run the search again.");
       const firstGood = result.designs.length ? 0 : null;
-      set({ result, resultKey: key, chosen: firstGood, locked: null, coinFlip: null, duration: s.durations.includes(s.duration) ? s.duration : s.durations[0] });
+      set({ result, resultKey: key, chosen: firstGood, locked: null, coinFlip: null, usualBySet: [], duration: s.durations.includes(s.duration) ? s.duration : s.durations[0] });
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       if (msg !== "cancelled") setSearchError(`The search failed: ${msg}`);
@@ -169,7 +172,8 @@ export function PlanWizard({ startWithSample, onRead }: { startWithSample: boole
         </ol>
       </nav>
 
-      {step === 0 && <StepTemplate s={s} set={set} />}
+      {step === 0 && <StepTemplate s={s} set={set} onFind={onFind}
+        note={preset ? `From "Find your test": ${preset.name}. FOSIT chose the test type below. You can change it.` : null} />}
       {step === 1 && <StepTest s={s} set={set} />}
       {step === 2 && <StepData s={s} loader={loader} set={set} />}
       {step === 3 && <StepMarkets s={s} set={set} />}

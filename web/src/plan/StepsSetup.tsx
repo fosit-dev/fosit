@@ -3,21 +3,23 @@ import { ConsultCallout } from "../components/Consult";
 import { Anatomy, ShareBar, WhyNote } from "../components/Visuals";
 import { money } from "../lib/format";
 import { LevelPicker, useLevel } from "../lib/level";
-import { DESIGNS, GOALS, PLAN_LEVELS, anatomySteps, designInfo, exampleSegments, goalOf, tech } from "../lib/words";
-import { budgets, isCampaign, isHoldout, withCells, withTemplate, type PlanState, type Template } from "./state";
+import { CHANGE_BUDGET, NO_LIMIT_NOTE, NO_USUAL_NOTE, isLowerSpend } from "../lib/plan";
+import { CHANGE_CHOICES, CHANGE_NOTE, DESIGNS, GOALS, PLAN_LEVELS, anatomySteps, designInfo, exampleSegments, goalOf, tech } from "../lib/words";
+import { budgets, changeOf, isCampaign, isCells, isHoldout, withCells, withTemplate, type PlanState, type Template } from "./state";
 
 type Props = { s: PlanState; set: (p: Partial<PlanState>) => void };
 
 /** Step 1: the question first, then the test types that answer it, each with a picture. No test-design words until Full. */
-export function StepTemplate({ s, set }: Props) {
+export function StepTemplate({ s, set, note, onFind }: Props & { note?: string | null; onFind?: () => void }) {
   const { level } = useLevel();
+  const change = changeOf(s);
   const goal = goalOf(s.template);
   const pick = (t: Template) => set(withTemplate(s, t, designInfo(t).cells));
   const picture = (
     <>
-      <ShareBar segments={exampleSegments(s.template, s.labels)} approx />
+      <ShareBar segments={exampleSegments(s.template, s.labels, change)} approx />
       <p className="tiny">Example sizes. FOSIT finds the real groups from your sales.</p>
-      <Anatomy steps={anatomySteps(s.template, s.nCells, s.lingering)} />
+      <Anatomy steps={anatomySteps(s.template, s.nCells, s.lingering, change)} />
     </>
   );
   return (
@@ -27,6 +29,10 @@ export function StepTemplate({ s, set }: Props) {
         <LevelPicker hints={PLAN_LEVELS} label="How much detail" />
         <p className="tiny" style={{ margin: 0 }}>You can change this at any time with the switch at the top of the page.</p>
       </section>
+
+      {note
+        ? <p className="callout ok small" data-testid="preset-note">{note}</p>
+        : onFind && <p className="small muted">Not sure which test fits? <button type="button" className="link-btn" onClick={onFind}>Find your test</button> with a few short questions.</p>}
 
       <section className="card">
         <h2>What do you want to find out?</h2>
@@ -52,6 +58,23 @@ export function StepTemplate({ s, set }: Props) {
             </button>
           ))}
         </div>
+
+        {isCells(s) && (
+          <>
+            <h3 id="change-q">What does the test change in the test markets?</h3>
+            <div className="choice-grid" role="group" aria-labelledby="change-q">
+              {CHANGE_CHOICES.map((c) => (
+                <button key={c.id} type="button" className="choice" aria-pressed={change === c.id} data-testid={`change-${c.id}`}
+                  onClick={() => change !== c.id && set({ change: c.id, locked: null, ...(isLowerSpend(c.id) ? {} : { maxDropPct: null }) })}>
+                  <strong>{c.title}</strong>
+                  <span className="muted small">{c.text}</span>
+                  {level === "full" && <span className="also">{c.technical}</span>}
+                </button>
+              ))}
+            </div>
+            {change !== "launch" && <p className="callout small" style={{ marginTop: 12 }}>{CHANGE_NOTE}</p>}
+          </>
+        )}
 
         {isHoldout(s) && (
           <fieldset className="field" style={{ marginTop: 16 }}>
@@ -110,6 +133,8 @@ export function StepTest({ s, set }: Props) {
   const one = goalOf(s.template) === "one";
   const splitTotal = s.split.reduce((a, x) => a + x, 0);
   const unit = tech(level, "Vendor", "Cell");
+  const change = changeOf(s);
+  const lower = isLowerSpend(change);
   return (
     <section className="card">
       <h2>Your test</h2>
@@ -148,10 +173,12 @@ export function StepTest({ s, set }: Props) {
 
       <div className="grid-2">
         <div className="field">
-          <label htmlFor="budget">{one ? "Campaign budget during the test" : "Total test budget"}</label>
+          <label htmlFor="budget">{change !== "launch" ? "Planned change in spend" : one ? "Campaign budget during the test" : "Total test budget"}</label>
           <input id="budget" type="number" min={0} step={1000} value={s.totalBudget}
             onChange={(e) => set({ totalBudget: Math.max(0, Number(e.target.value)) })} />
-          {level !== "brief" && <span className="hint">The media spend that you plan for the test. FOSIT uses it to show the cost of one extra order.</span>}
+          {change !== "launch"
+            ? <span className="hint">In this test, this number is {CHANGE_BUDGET[change]}. It is for the whole test, in all test markets.</span>
+            : level !== "brief" && <span className="hint">The media spend that you plan for the test. FOSIT uses it to show the cost of one extra order.</span>}
         </div>
         <div className="field">
           <label htmlFor="currency">Currency</label>
@@ -183,6 +210,40 @@ export function StepTest({ s, set }: Props) {
             </div>
           )}
         </div>
+      )}
+
+      {change !== "launch" && (
+        <>
+          <h3 id="usual-q">The usual spend<InfoTip term="usualSpend" /></h3>
+          <p className="small muted">The usual spend is the spend during the test dates with no test. FOSIT needs it to show what the change costs or saves.</p>
+          <div className="field" role="radiogroup" aria-labelledby="usual-q">
+            {([["national", "I know it for all markets together"], ["sets", "I know it for each group of test markets"], ["none", "I do not know it"]] as const).map(([v, text]) => (
+              <label key={v} className="check">
+                <input type="radio" name="usual-mode" checked={s.usualMode === v} onChange={() => set({ usualMode: v, locked: null })} />
+                <span>{text}</span>
+              </label>
+            ))}
+          </div>
+          {s.usualMode === "national" && (
+            <div className="field" style={{ maxWidth: 360 }}>
+              <label htmlFor="usual-national">Usual spend in all markets during the test ({s.currency})</label>
+              <input id="usual-national" type="number" min={0} step={1000} value={s.usualNational ?? ""}
+                onChange={(e) => set({ usualNational: e.target.value ? Math.max(0, Number(e.target.value)) : null, locked: null })} />
+              <span className="hint">FOSIT gives each group of test markets a part of it, by the group's share of your sales.</span>
+            </div>
+          )}
+          {s.usualMode === "sets" && <p className="small muted">You enter the amounts at the last step, after FOSIT finds the groups of markets.</p>}
+          {s.usualMode === "none" && <p className="callout warn small">{NO_USUAL_NOTE}</p>}
+          {lower && (
+            <div className="field" style={{ maxWidth: 360 }}>
+              <label htmlFor="max-drop">Largest drop in sales that the business accepts (%) <span className="hint">(optional)</span></label>
+              <input id="max-drop" type="number" min={0.1} max={99} step={0.5} value={s.maxDropPct ?? ""}
+                onChange={(e) => set({ maxDropPct: e.target.value ? Number(e.target.value) : null, locked: null })} />
+              <span className="hint">Example: 3 means that a drop of 3% or less is an acceptable price for the lower spend.</span>
+            </div>
+          )}
+          {lower && !s.maxDropPct && <p className="callout warn small">{NO_LIMIT_NOTE}</p>}
+        </>
       )}
 
       <h3>What counts as success?</h3>
@@ -236,7 +297,11 @@ export function testStepProblems(s: PlanState): string[] {
   if (!s.testName.trim()) p.push("Give the test a name.");
   const labels = s.labels.map((l) => l.trim());
   if (labels.some((l) => !l) || new Set(labels).size !== labels.length) p.push("Each name must be filled in, and the names must be different.");
-  if (s.totalBudget <= 0) p.push("Enter a budget.");
+  const change = changeOf(s);
+  if (s.totalBudget <= 0) p.push(change === "launch" ? "Enter a budget." : "Enter the planned change in spend.");
+  if (change !== "launch" && s.usualMode === "national" && !(s.usualNational && s.usualNational > 0))
+    p.push("Enter the usual spend, or choose \"I do not know it\".");
+  if (isLowerSpend(change) && s.maxDropPct != null && !(s.maxDropPct > 0 && s.maxDropPct < 100)) p.push("The largest acceptable drop must be between 0% and 100%.");
   if (s.split.reduce((a, x) => a + x, 0) !== 100 || s.split.some((x) => x <= 0)) p.push("The budget split must add up to 100%.");
   if (s.decisionBasis === "target_icpa" && !(s.targetIcpa && s.targetIcpa > 0)) p.push("Enter the most you can pay for one extra order, or choose \"I'm not sure yet\".");
   if (s.decisionBasis === "breakeven_iroas" && !(s.breakevenIroas && s.breakevenIroas > 0)) p.push("Enter the revenue you need for each 1 of ads, or choose \"I'm not sure yet\".");

@@ -1,0 +1,194 @@
+{
+  "fosit_plan_version": "1.0",
+  "commitment": {
+    "tool": {
+      "name": "FOSIT",
+      "version": "0.2.0",
+      "core_sha256": "1f88d4f122f24cb54327428409bbd4c47925ad4213bc76e88165ef373d811c96"
+    },
+    "created_at": "2026-12-17T09:04:54Z",
+    "test_name": "Fixture household test",
+    "currency": "USD",
+    "design": {
+      "type": "ghost_bidding",
+      "unit": "household",
+      "assignment": "random",
+      "control_share": 0.2,
+      "primary_view": "reached"
+    },
+    "kpi": {
+      "primary": "buyers",
+      "secondary": [
+        "revenue"
+      ]
+    },
+    "dates": {
+      "test_start": "2027-02-01",
+      "test_end": "2027-02-28",
+      "cooldown_end": "2027-03-07"
+    },
+    "segments": [
+      "new customers",
+      "past customers"
+    ],
+    "method": {
+      "estimator": "two_group_rates",
+      "interval": "newcombe_wilson",
+      "alpha": 0.1,
+      "report_levels": [
+        0.9,
+        0.95
+      ]
+    },
+    "decision": {
+      "meaningful_effect_basis": "min_lift",
+      "planned_mde_lift": 0.1261,
+      "min_lift": 0.05
+    },
+    "vendor_blocking_confirmed": true,
+    "sizing": {
+      "households": 400000,
+      "baseline_rate": 0.019841,
+      "reach": 0.3
+    }
+  },
+  "hash": {
+    "algorithm": "SHA-256",
+    "canonicalization": "RFC8785",
+    "value": "7ff3963a2784c081fe610f36bc648f070330532bc04162c4e8e42ef528c1e4eb"
+  },
+  "appendix": {
+    "note": "Sizing diagnostics. Not part of the fingerprint; safe to delete before sharing.",
+    "sizing": {
+      "chosen": {
+        "households": 400000.0,
+        "control_share": 0.2,
+        "baseline_rate": 0.01984063872102404,
+        "alpha": 0.1,
+        "power": 0.8,
+        "test_households": 320000.0,
+        "control_households": 80000.0,
+        "expected_buyers": {
+          "test": 6349.004390727693,
+          "control": 1587.2510976819233
+        },
+        "all": {
+          "mde": 0.06908195304327056,
+          "mde_directional": 0.05898829943547181,
+          "holdout_needs_on_reached": 0.23027317681090187
+        },
+        "reached": {
+          "mde": 0.12612581332770645,
+          "mde_directional": 0.1076974074322572,
+          "rate": 0.01984063872102404
+        },
+        "too_few_buyers": false,
+        "reach": 0.3
+      },
+      "table": [
+        {
+          "households": 400000.0,
+          "control_share": 0.1,
+          "baseline_rate": 0.01984063872102404,
+          "alpha": 0.1,
+          "power": 0.8,
+          "test_households": 360000.0,
+          "control_households": 40000.0,
+          "expected_buyers": {
+            "test": 7142.629939568655,
+            "control": 793.6255488409616
+          },
+          "all": {
+            "mde": 0.09210927072436073,
+            "mde_directional": 0.07865106591396241,
+            "holdout_needs_on_reached": 0.3070309024145358
+          },
+          "reached": {
+            "mde": 0.1681677511036086,
+            "mde_directional": 0.14359654324300963,
+            "rate": 0.01984063872102404
+          },
+          "too_few_buyers": false,
+          "reach": 0.3
+        },
+        {
+          "households": 400000.0,
+          "control_share": 0.2,
+          "baseline_rate": 0.01984063872102404,
+          "alpha": 0.1,
+          "power": 0.8,
+          "test_households": 320000.0,
+          "control_households": 80000.0,
+          "expected_buyers": {
+            "test": 6349.004390727693,
+            "control": 1587.2510976819233
+          },
+          "all": {
+            "mde": 0.06908195304327056,
+            "mde_directional": 0.05898829943547181,
+            "holdout_needs_on_reached": 0.23027317681090187
+          },
+          "reached": {
+            "mde": 0.12612581332770645,
+            "mde_directional": 0.1076974074322572,
+            "rate": 0.01984063872102404
+          },
+          "too_few_buyers": false,
+          "reach": 0.3
+        },
+        {
+          "households": 400000.0,
+          "control_share": 0.3,
+          "baseline_rate": 0.01984063872102404,
+          "alpha": 0.1,
+          "power": 0.8,
+          "test_households": 280000.0,
+          "control_households": 120000.0,
+          "expected_buyers": {
+            "test": 5555.378841886731,
+            "control": 2380.8766465228846
+          },
+          "all": {
+            "mde": 0.06029967218593757,
+            "mde_directional": 0.05148920900567055,
+            "holdout_needs_on_reached": 0.20099890728645856
+          },
+          "reached": {
+            "mde": 0.11009163555468286,
+            "mde_directional": 0.09400600413501302,
+            "rate": 0.01984063872102404
+          },
+          "too_few_buyers": false,
+          "reach": 0.3
+        },
+        {
+          "households": 400000.0,
+          "control_share": 0.5,
+          "baseline_rate": 0.01984063872102404,
+          "alpha": 0.1,
+          "power": 0.8,
+          "test_households": 200000.0,
+          "control_households": 200000.0,
+          "expected_buyers": {
+            "test": 3968.127744204808,
+            "control": 3968.127744204808
+          },
+          "all": {
+            "mde": 0.05526556243461643,
+            "mde_directional": 0.04719063954837745,
+            "holdout_needs_on_reached": 0.18421854144872143
+          },
+          "reached": {
+            "mde": 0.10090065066216516,
+            "mde_directional": 0.08615792594580578,
+            "rate": 0.01984063872102404
+          },
+          "too_few_buyers": false,
+          "reach": 0.3
+        }
+      ],
+      "baseline_rate": 0.01984063872102404
+    },
+    "made_with": "FOSIT skill CLI, engine e508dd0"
+  }
+}

@@ -9,7 +9,7 @@ import { chanceWords, designInfo, snap, tech, type Segment } from "../lib/words"
 import { callPython } from "../worker/client";
 import type { Progress } from "../worker/protocol";
 import { SMALL_BUSINESS_ORDERS_PER_DAY, ordersPerDay } from "./StepData";
-import { budgets, isCampaign, isCrossover, isHoldout, isOneCampaign, preDays, searchKey, type PlanState } from "./state";
+import { budgets, changeOf, isCampaign, isCrossover, isHoldout, isOneCampaign, preDays, searchKey, type PlanState } from "./state";
 
 type Props = {
   s: PlanState;
@@ -92,7 +92,7 @@ function designSegments(d: DesignResult, s: PlanState): Segment[] {
   const rest = Number.isFinite(d.control_share) ? d.control_share : Math.max(0, 1 - d.shares.reduce((a, x) => a + x, 0));
   if (isCrossover(s)) return [{ label: "Half A", share: d.shares[0], n: d.cells[0].length, role: "half" }, { label: "Half B", share: rest, n: d.control.length, role: "half" }];
   const ads = d.cells.map((c, i): Segment => ({ label: s.labels[i], share: d.shares[i], n: c.length, role: "ads" }));
-  return [...ads, { label: isOneCampaign(s) ? "No ads" : isHoldout(s) ? "No CTV" : "No test ads", share: rest, n: d.control.length, role: "none" }];
+  return [...ads, { label: isOneCampaign(s) ? "No ads" : isHoldout(s) ? "No CTV" : changeOf(s) !== "launch" ? "Usual ads" : "No test ads", share: rest, n: d.control.length, role: "none" }];
 }
 
 /** "Will the test see it?": the person sets the cost of one extra order they expect, and reads the chance per vendor.
@@ -189,7 +189,7 @@ function DesignCard({ d, rank, s, set, chosen }: { d: DesignResult; rank: number
       <div className="row">
         <span className="muted small">Design {rank}{rank === 1 ? " · best" : ""}</span>
         <span className="spacer" />
-        <button className={chosen ? "btn-primary" : ""} onClick={() => set({ chosen: rank - 1, coinFlip: null, locked: null })} aria-pressed={chosen}>
+        <button className={chosen ? "btn-primary" : ""} onClick={() => set({ chosen: rank - 1, coinFlip: null, locked: null, ...(chosen ? {} : { usualBySet: [] }) })} aria-pressed={chosen}>
           {chosen ? "✓ Chosen" : "Choose this design"}
         </button>
       </div>

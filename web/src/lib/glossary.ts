@@ -180,6 +180,45 @@ export const GLOSSARY = {
     text: "The twin learns how the holdout moves with the rest of the country. That only works if the campaign was off everywhere, or on everywhere, during the history it learns from.",
     doc: ["METHODOLOGY.md", "131-when-to-use-it-and-the-one-rule"],
   },
+  evidence: {
+    title: "How strong the result is (evidence grade)",
+    text: "Firm: the plan's range decides the result. Direction only: a narrower range points one way, and that is not proof. Only noise: the result has no direction, and FOSIT gives it none. A read before the end of the test is too early to tell, and FOSIT says so. A result with a failed check is no result.",
+    doc: ["METHODOLOGY.md", "19-evidence-grades-firm-a-direction-only-or-only-noise"],
+    code: "core/fosit/evidence.py",
+  },
+  simpleCheck: {
+    title: "Before and after, against control (simple check)",
+    text: "A second, simpler count: the change in the test markets from before the test, against the same change in the control markets. It has no range of its own. If it is outside the range of the result, ask an analyst to look.",
+    doc: ["METHODOLOGY.md", "214-the-simple-check-before-and-after-against-control"],
+    code: "core/fosit/did.py",
+  },
+  savedPerLost: {
+    title: "Spend saved per lost order",
+    text: "In a test that lowers the spend: the spend that you saved, divided by the orders that you lost. If one order is worth more to you than this, the spend was worth it.",
+    doc: ["METHODOLOGY.md", "213-the-verdict-for-a-test-that-lowers-the-spend"],
+  },
+  usualSpend: {
+    title: "Usual spend",
+    text: "The spend that the test markets get during the test dates when there is no test. FOSIT needs it to work out the extra spend, or the saving.",
+    doc: ["METHODOLOGY.md", "212-the-change-in-spend"],
+  },
+  household: {
+    title: "A test with households",
+    text: "A random part of the households gets no ads. FOSIT compares the share that buys in the two groups. The vendor must be able to keep the ads from the control households.",
+    doc: ["METHODOLOGY.md", "20-household-tests-random-holdout-and-ghost-bidding"],
+    code: "core/fosit/audience.py",
+  },
+  ghostBidding: {
+    title: "Households with an ad opportunity (ghost bidding)",
+    text: "The vendor records each control household that it had an opportunity to show an ad to, and shows no ad. FOSIT then compares only households with an opportunity, which gives a sharper test.",
+    doc: ["METHODOLOGY.md", "203-ghost-bidding-households-with-an-ad-opportunity"],
+  },
+  lookback: {
+    title: "Look back",
+    text: "A read of a campaign that already ran in some markets, with no plan locked before it. Nobody chose the markets at random, so the result is a direction at most. It is never proof.",
+    doc: ["METHODOLOGY.md", "22-look-back-markets-that-already-differed"],
+    code: "core/fosit/lookback.py",
+  },
 } satisfies Record<string, Term>;
 
 export type TermKey = keyof typeof GLOSSARY;

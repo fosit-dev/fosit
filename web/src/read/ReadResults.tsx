@@ -3,19 +3,28 @@ import { useLevel } from "../lib/level";
 import { ImpactChart } from "../components/Charts";
 import { money, num, pct } from "../lib/format";
 import { controlScaleText, fadeHalfLife, fadeSentence, type LockedPlan } from "../lib/plan";
-import type { CellResult, KpiResult, ReadResult, Summary } from "./types";
-import { VERDICT, h2hLabel, cellSentence, h2hSentence, h2hValue, icpaText, levelKey, primaryH2H, rangeText } from "./text";
+import type { Answer, CellResult, EvidenceNote, KpiResult, ReadResult, Summary } from "./types";
+import { VERDICT, answerBadge, answerFor, gradeFor, h2hLabel, cellSentence, h2hSentence, h2hValue, icpaText, levelKey, primaryH2H, rangeText, simpleCheckWords, spendLine } from "./text";
 
-type Props = { r: ReadResult; plan: LockedPlan; names: Record<string, string> };
+/** `lookback` (METHODOLOGY §22): no plan was locked before the campaign, so no screen says "locked in the plan". */
+type Props = { r: ReadResult; plan: LockedPlan; names: Record<string, string>; lookback?: boolean };
 
-function VerdictBadge({ v }: { v: CellResult["verdict"] }) {
-  const meta = VERDICT[v];
+/** The badge of a result: the engine's own words when the answer has them (§19, §21), else the verdict's name. */
+function VerdictBadge({ v, a }: { v: CellResult["verdict"]; a?: Pick<Answer, "verdict" | "pill"> }) {
+  const meta = a ? answerBadge(a) : VERDICT[v];
   return <span className={`verdict verdict-${meta.tone}`}><span aria-hidden>{meta.icon}</span> {meta.label}</span>;
+}
+
+/** §19: how strong the result is. It stands next to every answer, so a direction is never read as proof. */
+export function EvidenceBadge({ ev, tip = true }: { ev: Pick<EvidenceNote, "grade" | "label"> | null | undefined; tip?: boolean }) {
+  if (!ev) return null;
+  return <span className={`grade grade-${ev.grade}`} data-testid="evidence">Evidence: {ev.label}{tip && <InfoTip term="evidence" />}</span>;
 }
 
 function StatsTable({ cell, r, currency }: { cell: CellResult; r: ReadResult; currency: string }) {
   const rows: { label: string; term?: Parameters<typeof InfoTip>[0]["term"]; values: string[] }[] = [];
   const keys = r.levels.map(String);
+  const lower = r.change === "cut" || r.change === "pause";
   for (const kpi of Object.keys(cell.kpis)) {
     const m = cell.kpis[kpi];
     const unit = (x: number | null) => (kpi === "revenue" ? money(x, currency) : num(x));
@@ -29,6 +38,18 @@ function StatsTable({ cell, r, currency }: { cell: CellResult; r: ReadResult; cu
     }
     if (kpi === "revenue" && m.spend) {
       rows.push({ label: "iROAS", term: "iroas", values: [m.iroas?.toFixed(2) ?? "–", ...keys.map((k) => rangeText(m.intervals[k].iroas, (x) => (x == null ? "–" : x.toFixed(2))))] });
+    }
+    if (m.cut && lower) {          // §21.3: a test that lowered the spend, read as a drop
+      rows.push({ label: `Drop in ${title}`, values: [unit(m.cut.lost), ...keys.map((k) => rangeText(m.cut!.intervals[k]?.lost, unit))] });
+      if (m.cut.saved_per_lost)
+        rows.push({ label: "Spend saved per lost order", term: "savedPerLost", values: [money(m.cut.saved_per_lost, currency), ...keys.map((k) => rangeText(m.cut!.intervals[k]?.saved_per_lost, (x) => money(x, currency)))] });
+      if (m.cut.lost_per_saved != null)
+        rows.push({ label: `Lost revenue for each 1 ${currency} of spend saved`, values: [m.cut.lost_per_saved.toFixed(2), ...keys.map((k) => rangeText(m.cut!.intervals[k]?.lost_per_saved, (x) => (x == null ? "–" : x.toFixed(2))))] });
+    }
+    if (m.simple_check) {          // §21.4: before and after, against the control markets, as a check on the twin
+      const sd = m.simple_check;
+      rows.push({ label: `Simple check (${title}): before and after, against control`, term: "simpleCheck",
+        values: [`${unit(sd.incremental)} (${pct(sd.lift)})`, ...keys.map((_, i) => (i === 0 ? simpleCheckWords(sd.inside_range) : "no range of its own"))] });
     }
     rows.push({ label: `p-value (${title})`, term: "pValue", values: [m.p_value.toFixed(3), ...keys.map(() => "")] });
   }
@@ -58,6 +79,7 @@ const DOT = ["var(--c1, #2a78d6)", "var(--c2, #eb6834)", "var(--c3, #1baf7a)", "
 
 /** The answer first (core/fosit/explain.py): one headline, one detail and one action per cell, in plain words. */
 function AnswerCard({ s, r }: { s: Summary; r: ReadResult }) {
+  const { level } = useLevel();
   return (
     <section className="card" aria-labelledby="the-answer">
       <h2 id="the-answer">The answer</h2>
@@ -75,17 +97,23 @@ function AnswerCard({ s, r }: { s: Summary; r: ReadResult }) {
           <p>{s.carryover.outro}</p>
         </details>
       )}
-      {s.cells.map((a, i) => (
+      {s.cells.map((a, i) => { const ev = gradeFor(r, a.id); return (
         <div key={a.id} className="answer-row">
           <span aria-hidden style={{ width: 12, height: 12, borderRadius: "50%", marginTop: 7, background: DOT[i % DOT.length] }} />
           <div>
-            <VerdictBadge v={a.verdict} />
+            <VerdictBadge v={a.verdict} a={a} />{" "}
+            <EvidenceBadge ev={ev} />
             <div className="head">{a.headline}</div>
             <p className="muted" style={{ margin: "4px 0" }}>{a.detail}</p>
+            {/* §19: what the grade means. A direction or noise says so at every level of detail. */}
+            {ev && !a.detail.includes(ev.sentence) && (ev.grade !== "firm" || level !== "brief") && (
+              <p className={`small grade-say grade-say-${ev.grade}`} style={{ margin: "4px 0" }}>{ev.sentence}</p>
+            )}
+            {a.note && <p className="small muted" style={{ margin: "4px 0" }}>{a.note}</p>}
             {a.action && <div className="todo"><strong>What to do:</strong> {a.action}</div>}
           </div>
         </div>
-      ))}
+      ); })}
       {s.head_to_head && (
         <div className="answer-row">
           <span aria-hidden style={{ width: 12, height: 12, borderRadius: "50%", marginTop: 7, background: "var(--text)" }} />
@@ -101,7 +129,7 @@ function AnswerCard({ s, r }: { s: Summary; r: ReadResult }) {
   );
 }
 
-export function ReadResults({ r, plan, names }: Props) {
+export function ReadResults({ r, plan, names, lookback = false }: Props) {
   const { level } = useLevel();
   const c = plan.commitment;
   const currency = c.currency;
@@ -114,7 +142,7 @@ export function ReadResults({ r, plan, names }: Props) {
         <h2 id="bottom-line">{r.summary ? "In numbers" : "Bottom line"}<InfoTip term="verdict" /></h2>
         {r.interim && !r.summary && <div className="callout warn"><strong>Early read.</strong> The test ends on {r.window.planned_end}. The numbers can change, so there is no verdict yet.</div>}
         {r.cells.map((cell) => (
-          <p key={cell.id}><VerdictBadge v={cell.verdict} /> {cellSentence(cell, r, currency)}</p>
+          <p key={cell.id}><VerdictBadge v={cell.verdict} a={answerFor(r, cell.id)} /> {cellSentence(cell, r, currency)}</p>
         ))}
         {r.head_to_head.filter((h) => h.kpi === r.primary_kpi).map((h) => {
           const p = primaryH2H(h, r);
@@ -124,10 +152,17 @@ export function ReadResults({ r, plan, names }: Props) {
 
       {r.cells.map((cell) => {
         const m = cell.kpis[r.primary_kpi];
+        const sd = m.simple_check;
         return (
           <section className="card" key={cell.id} aria-labelledby={`cell-${cell.id}`}>
-            <div className="row"><h2 id={`cell-${cell.id}`} style={{ margin: 0 }}>{cell.label}</h2><VerdictBadge v={cell.verdict} /></div>
-            <p className="small muted">{cell.n_geos} markets{holdout ? ` with ads, ${c.control.geo_ids.length} held out` : ""} · spend {money(cell.spend, currency)} of {money(cell.budget, currency)} planned · {cell.verdict_reason}</p>
+            <div className="row"><h2 id={`cell-${cell.id}`} style={{ margin: 0 }}>{cell.label}</h2><VerdictBadge v={cell.verdict} a={answerFor(r, cell.id)} /><EvidenceBadge ev={gradeFor(r, cell.id)} tip={false} /></div>
+            <p className="small muted">{cell.n_geos} markets{holdout ? ` with ads, ${c.control.geo_ids.length} held out` : ""} · {spendLine(cell, currency)} · {cell.verdict_reason}</p>
+            {sd && sd.inside_range === false && (
+              <p className="callout warn small" data-testid="simple-check">
+                <strong>The simple check does not agree.</strong> A before-and-after comparison against the control markets gives {r.primary_kpi === "revenue" ? money(sd.incremental, currency) : num(sd.incremental)} ({pct(sd.lift)}).
+                That is outside the range of the result. Ask an analyst to look before you decide.<InfoTip term="simpleCheck" />
+              </p>
+            )}
             {cell.meaningful_effect != null && <p className="small muted">Worthwhile effect: {num(cell.meaningful_effect)} ({cell.meaningful_basis}).</p>}
             {holdout && <p className="small">The chart shows the held-out markets: what they sold without the ads, and what their twin (built from the markets
               with ads) says they'd have sold with them. The gap is the share of sales the ads drove, applied to the {num(cell.n_geos)} markets {r.cells.length > 1 ? `with ${cell.label}'s ads` : "with ads"}.<InfoTip term="holdout" /></p>}
@@ -167,8 +202,11 @@ export function ReadResults({ r, plan, names }: Props) {
         <details open={level === "full"}>
           <summary>Under the hood</summary>
           {cross
-            ? <p className="small">Method (locked in the plan): two halves took turns having the ads on a random schedule; a two-way comparison (half and block) of log sales after each block's washout; a randomization test against every balanced schedule ({r.permutations.n}), exact only for "no effect at all"; decisions at {pct(r.decision_level, 0)}. Test {r.window.start} to {r.window.end} ({r.window.days} days). The ranges assume that the ads' effect is gone after the washout (half-life about {fadeHalfLife(c) ?? 3} days); a longer effect moves them down (METHODOLOGY §14.5).</p>
-            : <p className="small">Method (locked in the plan): ridge-augmented synthetic control with market fixed effects; conformal inference with {r.permutations.kind === "moving_block" ? `moving-block permutations (${r.permutations.n} time shifts)` : `${r.permutations.n} random permutations`}; decisions at {pct(r.decision_level, 0)}. Measurement window {r.window.start} to {r.window.end} ({r.window.days} days, {r.window.test_days} with ads).</p>}
+            ? <p className="small">Method ({lookback ? "FOSIT's default settings; no plan was locked" : "locked in the plan"}): two halves took turns having the ads on a random schedule; a two-way comparison (half and block) of log sales after each block's washout; a randomization test against every balanced schedule ({r.permutations.n}), exact only for "no effect at all"; decisions at {pct(r.decision_level, 0)}. Test {r.window.start} to {r.window.end} ({r.window.days} days). The ranges assume that the ads' effect is gone after the washout (half-life about {fadeHalfLife(c) ?? 3} days); a longer effect moves them down (METHODOLOGY §14.5).</p>
+            : <p className="small">Method ({lookback ? "FOSIT's default settings; no plan was locked before this campaign" : "locked in the plan"}): ridge-augmented synthetic control with market fixed effects; conformal inference with {r.permutations.kind === "moving_block" ? `moving-block permutations (${r.permutations.n} time shifts)` : `${r.permutations.n} random permutations`}; decisions at {pct(r.decision_level, 0)}. Measurement window {r.window.start} to {r.window.end} ({r.window.days} days, {r.window.test_days} with ads).</p>}
+          {r.cells.some((cell) => cell.evidence) && (
+            <p className="small">A result is "firm" on the plan's {pct(r.decision_level, 0)} range. It is "a direction" when only the {pct(r.directional_level ?? 0.8, 0)} range is on one side of zero. A direction is not proof (METHODOLOGY §19).</p>
+          )}
           {r.cells.map((cell) => {
             const u = cell.kpis[r.primary_kpi].under_the_hood;
             if (cross && u.blocks) return (

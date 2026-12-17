@@ -1,0 +1,244 @@
+{
+ "fosit_plan_version": "1.0",
+ "commitment": {
+  "tool": {
+   "name": "FOSIT",
+   "version": "0.2.0",
+   "core_sha256": "189c9d4c038b2cde03438a3efdac95305cfedcc4ed646cd53d48b7bafd737a88"
+  },
+  "created_at": "2026-12-17T09:23:28Z",
+  "test_name": "Parity: less spend in two regions",
+  "currency": "USD",
+  "geo": {
+   "unit": "cbsa",
+   "mapping_name": "Census 2020 ZCTA-county + OMB July 2023 CBSA delineation (FOSIT geo_data)",
+   "mapping_sha256": "cd8ffdd946055406cb74acd28e43507fdacd12077aa9038df882581f26225d75"
+  },
+  "kpi": {
+   "primary": "orders",
+   "secondary": [
+    "revenue"
+   ],
+   "aggregation": "daily"
+  },
+  "dates": {
+   "pre_start": "2026-08-10",
+   "pre_end": "2027-01-31",
+   "test_start": "2027-02-01",
+   "test_end": "2027-02-28",
+   "cooldown_end": "2027-03-07"
+  },
+  "design": {
+   "type": "geo_cells",
+   "intervention": {
+    "type": "cut",
+    "usual_spend": {
+     "cell_1": 32440.04,
+     "cell_2": 32120.04
+    },
+    "max_drop": 0.03
+   }
+  },
+  "cells": [
+   {
+    "id": "cell_1",
+    "label": "Region one",
+    "geo_ids": [
+     "16980",
+     "38060",
+     "47900"
+    ],
+    "budget": 20000.46
+   },
+   {
+    "id": "cell_2",
+    "label": "Region two",
+    "geo_ids": [
+     "12060",
+     "19100",
+     "41740"
+    ],
+    "budget": 30000
+   }
+  ],
+  "control": {
+   "geo_ids": [
+    "14460",
+    "31080",
+    "33100",
+    "35620"
+   ]
+  },
+  "excluded": {
+   "geo_ids": [
+    "26420"
+   ],
+   "reasons": {
+    "26420": "a local promotion"
+   }
+  },
+  "method": {
+   "estimator": "ridge_ascm",
+   "fixed_effects": true,
+   "lambda_selection": "cv_1se",
+   "inference": "conformal",
+   "permutations": {
+    "kind": "moving_block"
+   },
+   "placebo_calibration": {
+    "n": 40
+   },
+   "test_statistic": "abs_sum",
+   "alpha": 0.1,
+   "report_levels": [
+    0.9,
+    0.95
+   ],
+   "head_to_head": "joint_conformal_projection",
+   "donor_min_nonzero_share": 0.5,
+   "seed": 7
+  },
+  "thresholds": {
+   "pre_fit_nrmse_max": {
+    "cell_1": {
+     "orders": 0.0975,
+     "revenue": 0.0975
+    },
+    "cell_2": {
+     "orders": 0.09,
+     "revenue": 0.09
+    }
+   },
+   "leakage_warn_share": 0.05,
+   "spend_share_tolerance_pp": 5,
+   "min_budget_delivery": 0.9,
+   "power_target": 0.8
+  },
+  "decision": {
+   "primary_metric": "delta_icpa",
+   "meaningful_effect_basis": "target_icpa",
+   "target_icpa": 41.26,
+   "planned_mde_lift": {
+    "cell_1": 0.0799,
+    "cell_2": 0.0512
+   }
+  },
+  "assignment": {
+   "method": "stratified_random_search",
+   "candidates_searched": 2000,
+   "design_rank": 2,
+   "label_assignment": "coin_flip",
+   "coin_flip_result": {
+    "market_set_1": "cell_2",
+    "market_set_2": "cell_1"
+   }
+  },
+  "vendor_targeting_confirmed": [
+   {
+    "cell_id": "cell_1",
+    "confirmed": true
+   },
+   {
+    "cell_id": "cell_2",
+    "confirmed": true
+   }
+  ],
+  "data_fingerprint": {
+   "kpi_history_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+   "rows": 1750,
+   "geos": 11,
+   "first_date": "2026-08-10",
+   "last_date": "2027-01-31"
+  },
+  "advertiser_label": "Example advertiser"
+ },
+ "hash": {
+  "algorithm": "SHA-256",
+  "canonicalization": "RFC8785",
+  "value": "0cceaf89697d314f403690989160ae28fc9873a66372f1524c05f38a1ba0407f"
+ },
+ "appendix": {
+  "note": "Test fixture. The commitment was built by skill/fosit/scripts/fosit_cli.py::build_commitment and hashed by plan_hash. Do not edit it: web/tests/plan.test.ts rebuilds it from parity_inputs.",
+  "parity_inputs": {
+   "change": "cut",
+   "labels": [
+    "Region one",
+    "Region two"
+   ],
+   "budgets": [
+    20000.456,
+    30000
+   ],
+   "currency": "USD",
+   "kpi": "orders",
+   "kpis": [
+    "orders",
+    "revenue"
+   ],
+   "unit": "cbsa",
+   "test_start": "2027-02-01",
+   "weeks": 4,
+   "cooldown_days": 7,
+   "pre_days": 175,
+   "design": {
+    "cells": [
+     [
+      "41740",
+      "12060",
+      "19100"
+     ],
+     [
+      "16980",
+      "47900",
+      "38060"
+     ]
+    ],
+    "control": [
+     "35620",
+     "31080",
+     "14460",
+     "33100"
+    ],
+    "fit": [
+     0.0541,
+     0.065
+    ],
+    "pre_fit": [
+     0.06,
+     0.05
+    ],
+    "shares": [
+     0.0803,
+     0.0811
+    ]
+   },
+   "mde": [
+    0.0512345,
+    0.0798765
+   ],
+   "usual_spend_national": 400000.55,
+   "max_drop": 0.03,
+   "basis": "target_icpa",
+   "target": 41.256,
+   "coin": [
+    1,
+    0
+   ],
+   "seed": 7,
+   "candidates": 2000,
+   "rank": 2,
+   "excluded": {
+    "26420": "a local promotion"
+   },
+   "advertiser": " Example advertiser ",
+   "name": " Parity: less spend in two regions ",
+   "fingerprint": {
+    "kpi_history_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "rows": 1750,
+    "geos": 11,
+    "first_date": "2026-08-10",
+    "last_date": "2027-01-31"
+   }
+  }
+ }
+}

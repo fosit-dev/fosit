@@ -8,11 +8,11 @@ import { useLevel } from "../lib/level";
 import { callPython } from "../worker/client";
 import { money, pct, weeks } from "../lib/format";
 import { groupHash, sha256Hex, shortCode } from "../lib/hash";
-import { buildCommitment, lockPlan, randomSchedule, scheduleRows, type LockedPlan } from "../lib/plan";
+import { CHANGE_BUDGET, CHANGE_NAMES, NO_LIMIT_NOTE, NO_USUAL_NOTE, buildCommitment, isLowerSpend, lockPlan, randomSchedule, scheduleRows, type LockedPlan } from "../lib/plan";
 import { readLink } from "../embed";
 import { ShareBar, Timeline, WhyNote, type TimelinePart } from "../components/Visuals";
 import { tech, type Segment } from "../lib/words";
-import { budgets, crossoverSetup, isCrossover, isHoldout, isOneCampaign, preDays, searchKey, type PlanState } from "./state";
+import { budgets, changeOf, crossoverSetup, isCrossover, isHoldout, isOneCampaign, preDays, searchKey, usualSpendBySet, type PlanState } from "./state";
 import { curveFor, detectableIcpa } from "./StepFind";
 
 type Props = { s: PlanState; set: (p: Partial<PlanState>) => void; onRead?: (plan: LockedPlan) => void };
@@ -70,17 +70,23 @@ export function StepLock({ s, set, onRead }: Props) {
   const cross = isCrossover(s);
   const xs = crossoverSetup(s.lingering);
   const many = d.cells.length > 1;
+  // METHODOLOGY §21: a test that changes the spend. The control markets keep their usual ads.
+  const change = changeOf(s);
+  const changed = change !== "launch";
+  const usual = usualSpendBySet(s, d);                    // by market set; null = the person gave none
+  const hasUsual = !!usual?.some((u) => u != null && u > 0);
+  const maxDrop = isLowerSpend(change) && s.maxDropPct ? s.maxDropPct / 100 : null;
   const rest = Number.isFinite(d.control_share) ? d.control_share : Math.max(0, 1 - d.shares.reduce((a, x) => a + x, 0));
   // The picture of the plan: each name with the group of markets that it has now (after the coin, if flipped).
   const segments: Segment[] = cross
     ? [{ label: "Half A", share: d.shares[0], n: d.cells[0].length, role: "half" }, { label: "Half B", share: rest, n: d.control.length, role: "half" }]
     : [...s.labels.map((l, k): Segment => ({ label: l, share: d.shares[setFor(k)], n: d.cells[setFor(k)].length, role: "ads" })),
-       { label: one ? "No ads" : holdout ? "No CTV" : "No test ads", share: rest, n: d.control.length, role: "none" }];
+       { label: one ? "No ads" : holdout ? "No CTV" : changed ? "Usual ads" : "No test ads", share: rest, n: d.control.length, role: "none" }];
   const readFrom = addDays(testEnd, (cross ? 0 : s.cooldown) + 1);
   const parts: TimelinePart[] = [
     { kind: "history", t: "Past sales", from: addDays(s.testStart, -preDays(s)), to: addDays(s.testStart, -1), say: "FOSIT learns from these weeks." },
-    { kind: "ads", t: cross ? "Test: halves take turns" : "Ads run", from: s.testStart, to: testEnd, say: weeks(s.duration) },
-    ...(!cross && s.cooldown > 0 ? [{ kind: "cool" as const, t: "Cooldown", from: addDays(testEnd, 1), to: addDays(testEnd, s.cooldown), say: "No test ads. FOSIT counts late orders." }] : []),
+    { kind: "ads", t: cross ? "Test: halves take turns" : changed ? "The change runs" : "Ads run", from: s.testStart, to: testEnd, say: weeks(s.duration) },
+    ...(!cross && s.cooldown > 0 ? [{ kind: "cool" as const, t: "Cooldown", from: addDays(testEnd, 1), to: addDays(testEnd, s.cooldown), say: changed ? "The change is over. FOSIT counts late effects." : "No test ads. FOSIT counts late orders." }] : []),
   ];
 
   const lock = async () => {
@@ -106,6 +112,7 @@ export function StepLock({ s, set, onRead }: Props) {
         excluded: s.excluded, permutations: s.permutations, alpha: 0.1, seed: s.seed,
         decisionBasis: s.decisionBasis, targetIcpa: s.targetIcpa ?? undefined, breakevenIroas: s.breakevenIroas ?? undefined,
         coinFlip: s.coinFlip,
+        ...(changed ? { intervention: { type: change, usualBySet: usual, maxDrop } } : {}),
         plannedMde: d.cells.map((_, i) => curveFor(d, i, s.duration)?.mde ?? null),
         dataFingerprint: { kpi_history_sha256: data.sha256, rows: data.rows, geos: data.summary.geos, first_date: data.summary.first_date, last_date: data.summary.last_date },
         toolVersion: APP_VERSION, coreSha256: core.sha256, createdAt: new Date().toISOString().replace(/\.\d{3}Z$/, "Z"),
@@ -145,6 +152,9 @@ export function StepLock({ s, set, onRead }: Props) {
         : holdout
         ? `Hi all,\n\nAttached is the locked plan for "${s.testName}" (PDF, JSON and an interactive HTML page). From ${pretty(s.testStart)} to ${pretty(addDays(testEnd, s.cooldown))} the campaign runs everywhere except the ${d.control.length} held-out markets listed in the plan, which must get no ads at all.\n\n` +
           `Plan fingerprint (SHA-256):\n${s.locked.hash.value}\n\nPlease confirm you can keep every held-out market dark for those dates. When we read the results, this fingerprint is checked to show the plan wasn't changed.\n\nAfter the cooldown ends (${pretty(addDays(testEnd, s.cooldown))}), read the results here: ${readLink()}\n`
+        : changed
+        ? `Hi all,\n\nAttached is the locked plan for "${s.testName}" (PDF, JSON and an interactive HTML page). The change (${CHANGE_NAMES[change]}) runs ${pretty(s.testStart)} to ${pretty(testEnd)}, only in the markets listed; the control markets keep their usual ads, with no change until ${pretty(addDays(testEnd, s.cooldown))}.\n\n` +
+          `Plan fingerprint (SHA-256):\n${s.locked.hash.value}\n\nPlease confirm you can target exactly your markets. When we read the results, this fingerprint is checked to show the plan wasn't changed.\n\nAfter the cooldown ends (${pretty(addDays(testEnd, s.cooldown))}), read the results here: ${readLink()}\n`
         : `Hi all,\n\nAttached is the locked plan for "${s.testName}" (PDF, JSON and an interactive HTML page). Ads run ${pretty(s.testStart)} to ${pretty(testEnd)} in the markets listed for each cell; control markets get no test ads.\n\n` +
           `Plan fingerprint (SHA-256):\n${s.locked.hash.value}\n\nPlease confirm you can target exactly your cell's markets. When we read the results, this fingerprint is checked to show the plan wasn't changed.\n\nAfter the cooldown ends (${pretty(addDays(testEnd, s.cooldown))}), read the results here: ${readLink()}\n`)
     : "";
@@ -160,8 +170,8 @@ export function StepLock({ s, set, onRead }: Props) {
         <h3 style={{ marginTop: 16 }}>What happens next</h3>
         <ol className="nextsteps">
           <li><strong>Today:</strong> send the files below and the fingerprint to the advertiser and every vendor.</li>
-          <li><strong>Before {pretty(s.testStart)}:</strong> {cross ? "each vendor sets up the two halves and the dates on which the ads move." : holdout ? "each vendor sets up its markets and blocks the held-out markets." : "each vendor sets up its markets."}</li>
-          <li><strong>{pretty(s.testStart)} to {pretty(testEnd)}:</strong> the ads run. Do not change the plan.</li>
+          <li><strong>Before {pretty(s.testStart)}:</strong> {cross ? "each vendor sets up the two halves and the dates on which the ads move." : holdout ? "each vendor sets up its markets and blocks the held-out markets." : changed ? "each vendor sets up the change in its markets. Nothing changes in the control markets." : "each vendor sets up its markets."}</li>
+          <li><strong>{pretty(s.testStart)} to {pretty(testEnd)}:</strong> {changed ? "the change runs. The control markets keep their usual ads." : "the ads run."} Do not change the plan.</li>
           <li><strong>From {pretty(readFrom)}:</strong> come back with your sales file and the plan file. FOSIT reads the results.</li>
         </ol>
         {rows.length > 0 && (
@@ -211,19 +221,46 @@ export function StepLock({ s, set, onRead }: Props) {
       <Timeline parts={parts} readFrom={readFrom} />
       <div className="table-wrap" style={{ marginTop: 12 }}>
         <table>
-          <thead><tr><th>{cross || one || !many ? "Campaign" : tech(level, "Vendor", "Cell")}</th><th>Budget</th><th>Markets</th><th>{tech(level, "Share of your sales", "Share of sales")}</th><th>{tech(level, "Smallest rise in sales the test can see", "Detectable lift")}</th></tr></thead>
+          <thead><tr><th>{cross || one || !many ? "Campaign" : tech(level, "Vendor", "Cell")}</th><th>{changed ? "Planned change in spend" : "Budget"}</th>{changed && hasUsual && <th>Usual spend</th>}<th>Markets</th><th>{tech(level, "Share of your sales", "Share of sales")}</th><th>{tech(level, isLowerSpend(change) ? "Smallest drop in sales the test can see" : changed ? "Smallest change in sales the test can see" : "Smallest rise in sales the test can see", "Detectable lift")}</th></tr></thead>
           <tbody>
             {s.labels.map((l, k) => {
               const set_ = setFor(k);
               return (
-                <tr key={k}><td>{l}</td><td>{money(b[k], s.currency)}</td><td>{d.cells[set_].length}{many ? ` (market set ${set_ + 1})` : ""}</td><td>{pct(d.shares[set_])}</td><td>{pct(curveFor(d, set_, s.duration)?.mde)}</td></tr>
+                <tr key={k}><td>{l}</td><td>{money(b[k], s.currency)}</td>{changed && hasUsual && <td>{money(usual?.[set_] ?? null, s.currency)}</td>}<td>{d.cells[set_].length}{many ? ` (market set ${set_ + 1})` : ""}</td><td>{pct(d.shares[set_])}</td><td>{pct(curveFor(d, set_, s.duration)?.mde)}</td></tr>
               );
             })}
           </tbody>
         </table>
       </div>
-      <p className="small muted">Ads {pretty(s.testStart)} – {pretty(testEnd)} ({weeks(s.duration)}), cooldown to {pretty(addDays(testEnd, s.cooldown))}.{" "}
-        {cross ? `Halves of ${d.cells[0].length} and ${d.control.length} markets take turns every ${xs.blockDays / 7} weeks. A random draw sets the order when you lock.` : holdout ? `${d.control.length} markets held out (${pct(d.control_share)} of sales), dark until ${pretty(addDays(testEnd, s.cooldown))}.` : tech(level, `${d.control.length} markets with no test ads.`, `${d.control.length} control markets.`)}{" "}
+      {changed && (
+        <div className="callout" data-testid="change-summary">
+          <strong>What changes:</strong> {CHANGE_NAMES[change]}. The control markets keep their usual ads.
+          <span className="small"> The planned change in spend is {CHANGE_BUDGET[change]}.</span>
+          {maxDrop != null && <div className="small">Largest drop in sales that the business accepts: {pct(maxDrop)}</div>}
+        </div>
+      )}
+      {changed && s.usualMode === "sets" && (
+        <fieldset className="field">
+          <legend style={{ fontWeight: 600 }}>Usual spend of each group of test markets, during the test dates with no test ({s.currency})</legend>
+          <div className="grid-2">
+            {s.labels.map((l, k) => {
+              const set_ = setFor(k);
+              return (
+                <div key={k}>
+                  <label htmlFor={`usual-${k}`} className="small">{l}{many ? ` (market set ${set_ + 1})` : ""}</label>
+                  <input id={`usual-${k}`} type="number" min={0} step={100} value={s.usualBySet[set_] ?? ""}
+                    onChange={(e) => { const next = d.cells.map((_, i) => s.usualBySet[i] ?? null); next[set_] = e.target.value ? Math.max(0, Number(e.target.value)) : null; set({ usualBySet: next }); }} />
+                </div>
+              );
+            })}
+          </div>
+          <span className="hint">The amount stays with the group of markets when a coin flip moves the group to another name.</span>
+        </fieldset>
+      )}
+      {changed && !hasUsual && <p className="callout warn small">The plan has no usual spend. {NO_USUAL_NOTE}</p>}
+      {isLowerSpend(change) && maxDrop == null && <p className="callout warn small">The plan has no limit for the drop in sales. {NO_LIMIT_NOTE}</p>}
+      <p className="small muted">{changed ? "The change runs" : "Ads"} {pretty(s.testStart)} – {pretty(testEnd)} ({weeks(s.duration)}), cooldown to {pretty(addDays(testEnd, s.cooldown))}.{" "}
+        {cross ? `Halves of ${d.cells[0].length} and ${d.control.length} markets take turns every ${xs.blockDays / 7} weeks. A random draw sets the order when you lock.` : holdout ? `${d.control.length} markets held out (${pct(d.control_share)} of sales), dark until ${pretty(addDays(testEnd, s.cooldown))}.` : changed ? `${d.control.length} control markets keep their usual ads.` : tech(level, `${d.control.length} markets with no test ads.`, `${d.control.length} control markets.`)}{" "}
         {Object.keys(s.excluded).length} left out.</p>
       {season?.note && <p className="callout warn small">{season.note}</p>}
 
@@ -249,6 +286,8 @@ export function StepLock({ s, set, onRead }: Props) {
             ? <span><strong>{l}</strong>'s vendor confirmed they can target exactly these {d.cells[setFor(k)].length} markets, and nothing in the {d.control.length} held-out markets.</span>
             : holdout
             ? <span><strong>{l}</strong>'s vendor(s) confirmed they can keep all {d.control.length} held-out markets free of ads from {pretty(s.testStart)} to {pretty(addDays(testEnd, s.cooldown))}.</span>
+            : changed
+            ? <span><strong>{l}</strong>{many ? "" : "'s vendor"} confirmed that the change runs in exactly these {d.cells[setFor(k)].length} markets, and that the ads stay the same in every other market.</span>
             : many
             ? <span><strong>{l}</strong> confirmed that it can target exactly these {d.cells[setFor(k)].length} markets, and no others.</span>
             : <span><strong>{l}</strong>'s vendor confirmed they can target exactly these {d.cells[setFor(k)].length} markets, and no others.</span>}
