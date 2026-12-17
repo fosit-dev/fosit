@@ -1,0 +1,19 @@
+{
+  "$comment": "Frictionless Table Schema v1.",
+  "name": "household_summary",
+  "title": "Household test: counts for each group",
+  "description": "Level 1 data for a household holdout or a ghost-bidding test: one row for each group, or for each group and segment. Used by Read.",
+  "fields": [
+    {"name": "group", "type": "string", "constraints": {"required": true}, "description": "test (also: ads, treatment, exposed) or control (also: holdout, ghost, no_ads). Case is ignored."},
+    {"name": "segment", "type": "string", "description": "Optional. An audience or another split that was set before the test."},
+    {"name": "households", "type": "integer", "constraints": {"required": true, "minimum": 0}, "description": "All households in the group."},
+    {"name": "buyers", "type": "integer", "constraints": {"required": true, "minimum": 0}, "description": "Households that bought at least one time in the window."},
+    {"name": "revenue", "type": "number", "description": "Optional. Revenue of the group in the window, in the plan currency."},
+    {"name": "reached_households", "type": "integer", "constraints": {"minimum": 0}, "description": "Ghost bidding. Households with an ad opportunity: a real ad in the test group, a ghost ad in the control group."},
+    {"name": "reached_buyers", "type": "integer", "constraints": {"minimum": 0}, "description": "Ghost bidding. Buyers among those households."},
+    {"name": "reached_revenue", "type": "number", "description": "Ghost bidding, optional."},
+    {"name": "saw_real_ads", "type": "integer", "constraints": {"minimum": 0}, "description": "Optional. Control households that got a real ad by mistake."}
+  ],
+  "primaryKey": ["group", "segment"],
+  "missingValues": [""]
+}

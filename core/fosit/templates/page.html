@@ -461,13 +461,17 @@ function answerCard() {
       el("tbody", {}, s.carryover.rows.map((x) => el("tr", {}, el("td", {}, x.fade), el("td", {}, x.low)))))),
     el("p", { class: "tiny" }, s.carryover.outro)));
   s.cells.forEach((c) => {
-    const v = VERDICT[c.verdict] || VERDICT.inconclusive;
+    const base = VERDICT[c.verdict] || VERDICT.inconclusive;
+    const v = c.pill ? { ...base, ...c.pill } : base;      // METHODOLOGY §19, §21: a direction, or a test that lowered the spend
+    const ev = c.evidence;
     body.push(el("div", { class: "answer" },
       el("span", { class: "dot", style: { background: color[c.id] || "var(--s1)" }, "aria-hidden": "true" }),
       el("div", {},
         el("span", { class: "pill " + v.tone }, el("span", { "aria-hidden": "true" }, v.icon), v.label),
+        ev ? el("span", { class: "pill neutral", title: ev.sentence, style: { marginLeft: "6px" } }, "Evidence: " + ev.label) : null,
         el("div", { class: "head" }, c.headline),
         el("p", { class: "muted" }, c.detail),
+        c.note ? el("p", { class: "small muted" }, c.note) : null,
         c.action ? el("div", { class: "todo" }, el("b", {}, "What to do: "), c.action) : null)));
   });
   if (s.head_to_head) body.push(el("div", { class: "answer" }, el("span", { class: "dot", style: { background: "var(--ink)" } }),

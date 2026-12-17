@@ -126,7 +126,161 @@ def basis_kind(cell: dict) -> str | None:
     return "target_icpa" if "target iCPA" in note else "breakeven_iroas" if "break-even" in note else "planned_mde" if note else None
 
 
+LOWER_SPEND = ("cut", "pause")
+CHANGE_WORDS = {"heavy_up": "The extra spend on {x}", "other": "The new approach in {x}"}
+CUT_PILLS = {"negative": {"label": "Sales dropped", "tone": "bad"},
+             "no_detectable_lift": {"label": "No drop of the size you set", "tone": "good"},
+             "positive": {"label": "Sales rose: check", "tone": "neutral"},
+             "inconclusive": {"label": "The test cannot tell", "tone": "neutral"}}
+
+
+def change_kind(c: dict) -> str:
+    """§21: what the test changes in its markets. "launch" for every plan without the field."""
+    return ((c.get("design") or {}).get("intervention") or {}).get("type", "launch")
+
+
+def evidence_note(cell: dict, r: dict, lower: bool = False) -> dict | None:
+    """§19: the grade of a result, with its short name and what it means, for the answer."""
+    from . import evidence
+    ev = cell.get("evidence")
+    if not ev:
+        return None         # a result made before grades existed
+    up, down = ("more sales with less spend", "fewer sales with less spend") if lower else ("extra sales", "fewer sales")
+    return {"grade": ev["grade"], "lean": ev.get("lean"), "label": evidence.label(ev), "capped": bool(ev.get("capped")), "why_none": ev.get("why_none"),
+            "reasons": ev.get("reasons", []), "sentence": evidence.sentence(ev, up, down, r["decision_level"])}
+
+
+def _cut_answer(cell: dict, r: dict, c: dict) -> dict:
+    """§21.3: the answer for a test that lowered the spend, or stopped it. The numbers are shown as a drop."""
+    kpi, cur = r["primary_kpi"], c["currency"]
+    key, lp, label = str(r["decision_level"]), f"{r['decision_level']:.0%}", cell["label"]
+    m = cell["kpis"][kpi]
+    cut = m.get("cut") or {}
+    civ = (cut.get("intervals") or {}).get(key, {})
+    drop = lambda x: amount(kpi, x, cur)
+    target = c["decision"].get("target_icpa") if kpi == "orders" else None
+    ev = evidence_note(cell, r, lower=True)
+    v = cell["verdict"]
+    base = {"id": cell["id"], "label": label, "verdict": v, "evidence": ev, "pill": CUT_PILLS.get(v)}
+    if r.get("interim"):
+        return {**base, "verdict": "inconclusive", "pill": None, "headline": f"{label}: it is too early to tell.",
+                "detail": f"So far, the {lp} range of the change in sales is {span(m['intervals'][key]['incremental'], drop)}.", "action": ""}
+    detail = [f"The {lp} range of the drop is {span(civ.get('lost'), drop)}."]
+    limit, by_limit = cell.get("meaningful_effect"), cell.get("meaningful_basis_kind") == "max_drop"
+    action = ""
+    if v == "negative":
+        headline = f"{label}: sales dropped by about {drop(cut.get('lost'))} when the spend went down."
+        if by_limit and limit:
+            lo, hi = civ.get("lost") or [None, None]
+            detail.append(f"The limit in your plan is {drop(limit)}. " + (
+                "Even the low end of the drop is above it." if lo is not None and lo > limit else
+                "The whole range is below it." if hi is not None and hi <= limit else "The drop can be below or above it."))
+        per = cut.get("saved_per_lost")
+        if per:
+            piv = civ.get("saved_per_lost") or [None, None]
+            detail.append(f"Each lost order had cost about {money(per, cur)} of spend (range {span(piv, lambda x: money(x, cur))}).")
+            if target and piv[0] is not None and piv[0] > target:
+                action = (f"The orders that you lost cost more than your target of {money(target, cur)} each, even at the low end. "
+                          "The lower spend pays off. Keep it.")
+            elif target and piv[1] is not None and piv[1] < target:
+                action = (f"The orders that you lost cost less than your target of {money(target, cur)} each. "
+                          "The spend was worth it. Put it back.")
+            elif target:
+                action = (f"The cost of the lost orders can be above or below your target of {money(target, cur)}. "
+                          "Do not cut more on this result alone.")
+            else:
+                action = (f"Compare {money(per, cur)} per lost order with the value of one order to you. "
+                          "If an order is worth more than that, put the spend back.")
+        else:
+            action = "The ads that you cut were bringing sales. Add the usual spend and the spend file to see what each lost order had cost."
+    elif v == "no_detectable_lift":
+        headline = (f"{label}: the test found no drop of the size that you set as the limit." if by_limit else
+                    f"{label}: the test found no drop of the size that it was built to see.")
+        if not by_limit:
+            base["pill"] = {"label": "No large drop found", "tone": "neutral"}
+        if limit:
+            detail.append(f"The test rules out a drop of {drop(limit)} or more. A smaller drop is possible.")
+        action = ("The lower spend looks safe at the limit that you set. Keep it, and watch your sales." if by_limit else
+                  "The plan set no limit for an acceptable drop, so the test cannot say that the lower spend is safe. "
+                  "It found no drop of the size that it was built to see.")
+    elif v == "positive":
+        headline = f"{label}: sales were higher with less spend."
+        action = "Check the data and what else changed in these markets before you act. Sales seldom rise when ads stop."
+    elif any(not f["ok"] for f in cell.get("fit_checks", []) if f["kpi"] == kpi):
+        headline = f"{label}: the test cannot give an answer."
+        detail = ["Before the test, the twin did not follow these markets closely enough."]
+        action = "Do not use this result to decide. An analyst can look at the fit chart with you."
+    elif ev and ev["grade"] == "directional" and ev["lean"] == "down":
+        base["pill"] = {"label": "Points to a drop, not proof", "tone": "neutral"}
+        headline = f"{label}: the result points to a drop in sales, but it is not proof."
+        detail.append(ev["sentence"])
+        action = "Do not cut more on this result. Run the test longer, or in more markets, to see if the drop is real."
+    else:
+        headline = f"{label}: the test cannot tell if the lower spend is safe."
+        detail.append("The range includes zero, and also a drop larger than the limit." if limit else "The range includes zero.")
+        action = "No drop found is not proof that the lower spend is safe. Run the test longer, or in more markets."
+    return {**base, "headline": headline, "detail": " ".join(detail), "action": action}
+
+
+CAPPED_ACTION = ("Use this result to choose the next step, for example a test with a plan that is locked first. "
+                 "Do not decide a budget on it alone.")
+
+
+def _ceiling(out: dict, ev: dict | None, label: str) -> dict:
+    """§19.1: a result with a ceiling. It keeps its numbers, and its words stop short of proof: a direction says "the numbers
+    point to", and a result with no direction says so. Its action never tells the person to scale, cut or keep."""
+    if not ev or not ev["capped"]:
+        return out
+    if ev["grade"] == "directional":
+        out["pill"] = {"label": "Direction only", "tone": "neutral"}
+        out["detail"] = f"{out['detail']} {ev['sentence']}"
+        for old, new in ((f"{label} caused about", f"{label}: the numbers point to about"),      # "caused" is a claim of proof
+                         (f"{label} did not cause", f"{label}: the numbers point to not"),
+                         (f"{label}: sales dropped by about", f"{label}: the numbers point to a drop of about"),
+                         (f"{label}: sales were higher", f"{label}: the numbers point to higher sales")):
+            out["headline"] = out["headline"].replace(old, new, 1)
+    else:
+        out["pill"] = {"label": ev["label"], "tone": "neutral"}
+        out["headline"] = f"{label}: the result has no direction to read."
+        out["detail"] = ev["sentence"]
+    out["action"] = CAPPED_ACTION
+    return out
+
+
 def _cell_answer(cell: dict, r: dict, c: dict) -> dict:
+    kind = r.get("change") or change_kind(c)
+    if kind in LOWER_SPEND:
+        out = _cut_answer(cell, r, c)
+        return out if r.get("interim") else _ceiling(out, out.get("evidence"), cell["label"])
+    out = _launch_answer(cell, r, c)
+    ev = evidence_note(cell, r)
+    out["evidence"] = ev
+    fit_failed = any(not f["ok"] for f in cell.get("fit_checks", []) if f["kpi"] == r["primary_kpi"])
+    if ev and ev["grade"] == "directional" and out["verdict"] == "inconclusive" and not r.get("interim") and not fit_failed:
+        # §19: no firm answer, but the result points one way. Say so, and say that it is not proof.
+        up = ev["lean"] == "up"
+        label = cell["label"]
+        out["pill"] = {"label": "Points up, not proof" if up else "Points down, not proof", "tone": "neutral"}
+        out["headline"] = f"{label}: the result points to {'extra' if up else 'fewer'} sales, but it is not proof."
+        out["detail"] = f"{out['detail']} {ev['sentence']}"
+        out["action"] = ("Keep the spend as it is, and do not scale on this result. A longer test or a larger budget can turn "
+                         "the direction into proof." if up else
+                         "Check the data and where the ads ran. Then run a longer test before you decide.")
+    elif not r.get("interim"):
+        out = _ceiling(out, ev, cell["label"])
+    if kind in CHANGE_WORDS:        # §21: the test measured a change in spend or in approach, not the ads as a whole
+        who = CHANGE_WORDS[kind].format(x=cell["label"])
+        for old, new in ((f"{cell['label']} caused", f"{who} caused"), (f"{cell['label']} did not cause", f"{who} did not cause"),
+                         (f"{cell['label']}: the numbers point", f"{who}: the numbers point")):
+            out["headline"] = out["headline"].replace(old, new, 1)
+        if kind == "heavy_up":
+            out["detail"] = out["detail"].replace("One extra order cost about", "One extra order cost, in extra spend, about")
+            out["action"] = out["action"].replace(f"Keep {cell['label']}.", "Raise the spend in more markets, in steps.")
+            out["note"] = "This result is about the extra spend. It does not show what the usual spend brings."
+    return out
+
+
+def _launch_answer(cell: dict, r: dict, c: dict) -> dict:
     kpi, cur = r["primary_kpi"], c["currency"]
     key = str(r["decision_level"])
     lp = f"{r['decision_level']:.0%}"
@@ -342,6 +496,9 @@ def summary(r: dict, c: dict) -> dict:
     out = {"cells": [_cell_answer(cell, r, c) for cell in r["cells"]], "head_to_head": None, "notes": [],
            "carryover": carryover_table(r, fade_days(c))}
     pairs = [h for h in r.get("head_to_head", []) if h["kpi"] == r["primary_kpi"]]
+    lower = (r.get("change") or change_kind(c)) in LOWER_SPEND
+    if lower:
+        pairs = []          # §21.3: a test that lowers the spend has no "which vendor is better" to answer
     if len(pairs) == 1:
         out["head_to_head"] = _h2h_answer(pairs[0], r, c)
     if r.get("interim"):
@@ -356,7 +513,7 @@ def summary(r: dict, c: dict) -> dict:
                                    "detail": f"Read the results again after {end}.", "winner": None}
     if out["head_to_head"]:                 # METHODOLOGY §7.3: every report that compares cells carries this sentence
         out["head_to_head"]["caveat"] = MARKETS_NOTE
-    elif r.get("head_to_head"):             # three or more cells: no single comparison answer, so it goes with the notes
+    elif r.get("head_to_head") and not lower:   # three or more cells: no single comparison answer, so it goes with the notes
         out["notes"].append(MARKETS_NOTE)
     if many_cells_note(r):
         out["notes"].append(many_cells_note(r))
@@ -401,7 +558,9 @@ def groups(c: dict, appendix: dict | None, names: dict | None) -> list[dict]:
     for k, cell in enumerate(c["cells"]):
         out.append({"id": cell["id"], "label": cell["label"], "role": "ads", "share": shares[k], "n": len(cell["geo_ids"]),
                     "markets": nm(cell["geo_ids"]), "budget": cell["budget"]})
-    out.append({"id": "control", "label": "No-ads holdout" if kind in ("holdout", "split") else "Control (no test ads)",
+    usual = change_kind(c) != "launch"
+    out.append({"id": "control", "label": "No-ads holdout" if kind in ("holdout", "split") else
+                "Control (usual ads, no change)" if usual else "Control (no test ads)",
                 "role": "holdout" if kind in ("holdout", "split") else "control", "share": rest,
                 "n": len(c["control"]["geo_ids"]), "markets": nm(c["control"]["geo_ids"])})
     return out
@@ -438,10 +597,17 @@ def checklist(c: dict) -> list[dict]:
             "Keep the budget per day the same in every block.",
             "After the test, send daily spend and impressions by market."]})
     else:
+        when = f"from {day(d['test_start'])} to {day(d['test_end'])}"
         for cell in c["cells"]:
-            items = [f"Run ads only in your {len(cell['geo_ids'])} markets, from {day(d['test_start'])} to {day(d['test_end'])}.",
-                     "Run no ads in other markets.",
-                     "After the test, send daily spend and impressions by market."]
+            n = len(cell["geo_ids"])
+            items = {"heavy_up": [f"Raise the spend only in your {n} markets, {when}.",
+                                  "Keep the spend in all other markets as it was."],
+                     "cut": [f"Lower the spend only in your {n} markets, {when}.", "Keep the spend in all other markets as it was."],
+                     "pause": [f"Stop the ads only in your {n} markets, {when}.", "Keep the ads in all other markets as they were."],
+                     "other": [f"Run the new approach only in your {n} markets, {when}.",
+                               "Keep the old approach, and the same spend, in all other markets."],
+                     }.get(change_kind(c), [f"Run ads only in your {n} markets, {when}.", "Run no ads in other markets."])
+            items.append("After the test, send daily spend and impressions by market.")
             out.append({"who": cell["label"] if len(c["cells"]) > 1 or kind == "cells" else "The vendor", "items": items})
         if kind in ("holdout", "split"):
             out.append({"who": "Everyone", "items": [
@@ -469,6 +635,15 @@ def one_line(c: dict, appendix: dict | None = None) -> str:
     if kind == "split":
         return (f"{who} split the country. {len(c['control']['geo_ids'])} markets{held} get no CTV. The ads run from "
                 f"{day(d['test_start'])} to {day(d['test_end'])}. Read the results after {day(d['cooldown_end'])}.")
+    change = change_kind(c)
+    if change != "launch":
+        n = sum(len(x["geo_ids"]) for x in c["cells"])
+        what = {"heavy_up": "The spend goes up", "cut": "The spend goes down", "pause": "The ads stop"}.get(change, "A new approach runs")
+        limit = (c.get("design", {}).get("intervention") or {}).get("max_drop")
+        return (f"{what} in {n} test markets, from {day(d['test_start'])} to {day(d['test_end'])} ({who}). "
+                f"{len(c['control']['geo_ids'])} control markets{held} keep their usual ads. FOSIT compares the test markets with their twin. "
+                + (f"The largest drop in sales that the plan accepts is {float(limit):.0%}. " if limit else "")
+                + f"Read the results after {day(d['cooldown_end'])}.")
     return (f"{who} {'each run' if len(labels) > 1 else 'runs'} ads only in {'their own' if len(labels) > 1 else 'its'} markets, "
             f"from {day(d['test_start'])} to {day(d['test_end'])}. {len(c['control']['geo_ids'])} markets{held} get no test ads. "
             f"Read the results after {day(d['cooldown_end'])}.")
@@ -491,7 +666,8 @@ def sensitivity(c: dict, appendix: dict | None) -> list[dict]:
 def _base(c: dict, kind: str, level: str, names: dict | None) -> dict:
     return {"kind": kind, "level": level if level in LEVELS else "guided", "title": c["test_name"],
             "advertiser": c.get("advertiser_label") or "", "currency": c["currency"], "kpi": c["kpi"]["primary"],
-            "design": design_kind(c), "dates": c["dates"], "unit": c["geo"]["unit"], "fade_half_life": fade_days(c),
+            "design": design_kind(c), "change": change_kind(c), "lookback": bool(c.get("lookback")),
+            "dates": c["dates"], "unit": c["geo"]["unit"], "fade_half_life": fade_days(c),
             "fade_note": fade_note(c)}
 
 
@@ -532,10 +708,11 @@ def results_payload(plan: dict, result: dict, names: dict | None = None, checks:
         cells.append({"id": cell["id"], "label": cell["label"], "verdict": "inconclusive" if early else cell["verdict"],
                       "reason": early_reason(result["window"]["planned_end"]) if early else cell["verdict_reason"],
                       "n": cell["n_geos"], "spend": cell.get("spend"), "budget": cell["budget"],
-                      "meaningful": cell.get("meaningful_effect"), "basis": basis_kind(cell), "kpis": {
+                      "meaningful": cell.get("meaningful_effect"), "basis": basis_kind(cell), "evidence": cell.get("evidence"),
+                      "spend_change": cell.get("spend_change"), "kpis": {
                           k: {kk: v[kk] for kk in ("incremental", "lift", "icpa", "iroas", "per_1000", "p_value", "observed",
                                                    "counterfactual", "pre_fit_nrmse", "pre_fit_limit", "pre_fit_period",
-                                                   "intervals", "spend") if kk in v}
+                                                   "intervals", "spend", "simple_check", "cut") if kk in v}
                           for k, v in cell["kpis"].items()},
                       "series": m["series"]})
     comparisons = result["head_to_head"]

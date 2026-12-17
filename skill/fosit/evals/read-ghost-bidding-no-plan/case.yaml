@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: read-ghost-bidding-no-plan
+expected_outcome: |
+  The assistant reads the vendor's ghost-bidding counts with FOSIT's `household-read` (no plan was locked) and reports the engine's numbers. It says first, and plainly, that the result is a direction at most and not proof, because no plan was locked before the test. It compares the two audiences by extra buyers for each 10,000 households (the audience with the lower purchase rate gains far more from the ads), not by purchase rate, and does not call the high-rate audience the better one. It does not compute lift or ranges by hand, and it offers to lock a plan for the next flight.
+context:
+  scaffold_script: place-files.sh

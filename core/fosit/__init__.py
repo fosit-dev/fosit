@@ -5,4 +5,4 @@ named in each module's docstring so readers can go from a number on screen to
 the code that produced it.
 """
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"

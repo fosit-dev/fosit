@@ -1,6 +1,6 @@
 # UX flow and copy (v1)
 
-**Status:** both modules are built in `/web`: Plan (screens 0 and P1–P7) and Read (R1–R6). FOSIT 0.1.0 is pre-release, with one independent review so far (docs/REVIEW.md). Copy is editable; deviations from this draft are marked *(Built: …)*.
+**Status:** built in `/web`: the interview (Find your test), Plan (screens 0 and P1–P7), Read (R1–R6), household tests and look back. FOSIT 0.2.0 is pre-release, with one independent review so far (docs/REVIEW.md). Copy is editable; deviations from this draft are marked *(Built: …)*.
 
 ## Design principles
 
@@ -67,6 +67,33 @@ Plan, lock and read also produce one self-contained HTML file (`core/fosit/templ
 **Trust strip:** 🔒 Runs in your browser · 📖 Open source (Apache 2.0) · 🧮 Every number shows its method · ✅ Checked against Meta's GeoLift on every code change · 🤷 "Inconclusive" is an allowed answer
 
 **CTAs:** [Plan a test] (primary) · [I already have a locked plan → Read results] · [Try it with sample data]
+
+---
+
+## Find your test (the interview)
+
+*(Built 2026-12-17, with FOSIT 0.2.0. METHODOLOGY §18.)* The first screen a new person should use: the main button on the intro and a button in the top bar. It comes before Plan.
+
+- **One question on a screen**, with large numbered answer buttons. A tap answers and moves on; only a question with several answers has a "Next" button. Number keys answer too, and the question heading takes focus on each step. A progress line shows where the person is, and "Back" is always there. The later questions can be skipped, or stopped at any point.
+- **Four questions first**: the decision, orders on a normal day, where the sales come from, if the ads run now. Then the recommendation shows at once.
+- **The recommendation card, "The test that fits"**: the test's name and one sentence on how it works; **what to expect** (a firm result is possible, or a direction at most) with the reason; why it fits; what you give up; what to do first. A warning callout when the person needs a firm answer and the test gives a direction only, with what closes the gap.
+- **"Answer N more questions to make this sharper"** opens the rest (the vendor, the data, what may go off, how long, leadership's view, the person's own view, how strong the answer must be). The card updates after each answer.
+- **"For the people who decide"**: what the plan must lock so the result is accepted (a target, a limit for a drop, a decision rule).
+- **"Other tests that can work"** and **"Tests that cannot work, and why"** (folded): every other test with its reason.
+- **"No test fits yet"**: the reason and the nearest test with what stands in its way. No test is invented.
+- **Start button**: opens Plan with the design and the kind of change set, or the household screen, or the look-back screen.
+- All questions and all recommendation text come from the engine (`explore_questions`, `explore_recommend`), so the app, the skill and the CLI give the same answer.
+
+## Household tests
+
+*(Built 2026-12-17. METHODOLOGY §20.)* One screen with two parts.
+
+- **Plan:** the kind of test (holdout, or ghost bidding), households, the share with no ads, the purchase rate, reach, dates, segments, and what would make it worth it. A sizing table shows the smallest lift for a firm result and for a direction, for control shares of 10% to 50%. The person confirms that the vendor can keep the control group without the ads, and locks: the same fingerprint, plan file, plan page and email text as any plan.
+- **Read:** the plan (optional) and the fingerprint from the email; the data at one of three levels (counts for each group, one row for each household, or the exposure and purchase logs); spend and the vendor's attributed count (optional). The answer comes first with its grade, then both comparisons (all households; households with an ad opportunity), the segments by extra buyers for each 10,000 households, the checks, and the money. A read with no plan says first that it is a direction at most.
+
+## Look back
+
+*(Built 2026-12-17. METHODOLOGY §22.)* For a campaign that already ran in some markets only. The person loads sales by market, names the markets that got the ads (one or more groups) and the dates, and optionally the control markets and the spend. The results use the Read screens, with a note on top that says why every result is a direction at most, and no "plan match" claim.
 
 ---
 
@@ -170,6 +197,10 @@ A row of six check tiles: Plan match · Pre-period fit · Geo leakage · Spend b
 - One-sentence summary: "Cell 1 drove **1,840 incremental orders** (90% range: 950 to 2,700) at an **iCPA of $27** (range $19 to $53)."
 - Chart: daily observed vs. twin, test window shaded, cooldown hatched, a band for the twin's uncertainty. *(National holdout: the chart shows the held-out markets (no ads) vs. their twin (with the ads), with a sentence explaining that the gap is applied to the markets with ads.)*
 - Stats grid: Lift % · Incremental orders · Incremental revenue · iCPA · iROAS · p-value. Each shows estimate, 90% and 95% ranges, ⓘ, and Read more.
+
+*(Built 2026-12-17. METHODOLOGY §19, §21.)* Each result shows its **grade** next to the verdict: **Firm**, **Direction only** or **Only noise**, with one sentence on what it means. A direction says that it is not proof and that chance alone gives it about 1 time in 10. An early read shows "Too early to tell" and no grade. A read whose plan does not match the fingerprint is a direction at most: the engine sets this, and the screen, the PDF and the HTML report say the same. A test with markets also shows the **simple check** (before and after, against the control markets) under the numbers. A test that lowered the spend shows the drop, the limit from the plan, and the spend saved for each lost order.
+
+*(Built 2026-12-17.)* **Plan, step "Your test":** a geo-cells test asks "What does the test change?": a launch (default), more spend, less spend, a pause, or a new approach. For a change, the budget field is the change in spend, the step asks for the usual spend, and a test that lowers the spend asks for the largest drop in sales that the business accepts, with the sentence "No drop found is not proof that the lower spend is safe."
 
 ### R4. Head-to-head
 - "**Cell 1 vs Cell 2:** iCPA $27 vs $41. Difference **−$14** (90% range: −$31 to +$6). → **Not distinguishable on this evidence.**"

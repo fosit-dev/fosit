@@ -1,0 +1,12 @@
+{
+  "$comment": "Frictionless Table Schema v1.",
+  "name": "exposure_log",
+  "title": "Household test: exposure log",
+  "description": "Level 3 data, with purchase_log: one row for each impression or ghost impression, or for each household and day.",
+  "fields": [
+    {"name": "household_id", "type": "string", "constraints": {"required": true}},
+    {"name": "date", "type": "date", "format": "%Y-%m-%d", "constraints": {"required": true}, "description": "A column named timestamp also works: the first 10 characters are the date."},
+    {"name": "type", "type": "string", "constraints": {"enum": ["ad", "ghost"]}, "description": "ad: a real ad was shown. ghost: the ad would have been shown, and the household is in the control group. A group column (test | control) also works."}
+  ],
+  "missingValues": [""]
+}

@@ -13,7 +13,8 @@ from importlib import resources
 
 import numpy as np
 
-from . import __version__, ascm, conformal, crossover, explain, holdout, orders, placebo, power, selection, synthetic
+from . import (__version__, ascm, audience, audience_report, conformal, crossover, explain, explore, holdout, lookback,
+               orders, placebo, power, selection, synthetic)
 from .estimate import at_cell_level
 from .panel import Panel, load_kpi_history
 
@@ -312,11 +313,15 @@ def clear_spend() -> dict:
     return {"ok": True}
 
 
-def run_read(commitment: dict, plan_hash: str, today: str, appendix: dict | None = None, progress=None) -> dict:
-    """Per-cell results, head-to-head and data-based honesty checks, using only the plan's settings."""
+def run_read(commitment: dict, plan_hash: str, today: str, appendix: dict | None = None, progress=None,
+             plan_ok: bool | None = None) -> dict:
+    """Per-cell results, head-to-head and data-based honesty checks, using only the plan's settings.
+
+    plan_ok: False when the plan file was changed after it was locked, or does not match the fingerprint from before the
+    test. Every result is then a direction at most (METHODOLOGY.md §19.1). None when no fingerprint was given."""
     from .read import run_read as _run
 
-    out = _run(_panel(), commitment, _state.get("spend"), today, appendix, plan_hash, progress)
+    out = _run(_panel(), commitment, _state.get("spend"), today, appendix, plan_hash, progress, plan_ok)
     if out.get("ok"):
         out["summary"] = explain.summary(out, commitment)
     return out
@@ -331,3 +336,117 @@ def results_html(plan: dict, result: dict, names: dict | None = None, checks: li
                  level: str = "guided", plan_ok: bool | None = None) -> str:
     """The results as one interactive HTML file: the answer, a value slider, annotated charts and every check."""
     return explain.render(explain.results_payload(plan, result, names, checks, level, plan_ok))
+
+
+# ---- Exploration (METHODOLOGY.md §18) ----
+
+def explore_questions() -> list:
+    """The interview: every question with its answers, in the order to ask them."""
+    return explore.QUESTIONS
+
+
+def explore_first_round() -> list:
+    """The ids of the questions to ask first: enough for a first recommendation (§18.2)."""
+    return list(explore.FIRST_ROUND)
+
+
+def explore_recommend(answers: dict) -> dict:
+    """The test that fits the answers, the alternatives, and what cannot work with the reason."""
+    return _clean(explore.recommend(answers))
+
+
+# ---- Look back (§22) ----
+
+def lookback_plan(config: dict) -> dict:
+    """The settings a look back will use, in the shape of a plan's commitment (not locked). Load the spend file against it."""
+    return _clean(lookback.commitment(_panel(), config))
+
+
+def lookback_read(config: dict, today: str, progress=None) -> dict:
+    """Read markets that already differed, with no locked plan. Every result is a direction at most (§19, §22).
+    Returns the Read module's result, with `commitment` (the settings used) and `lookback_note`."""
+    from .read import run_read as _run
+
+    c = lookback.commitment(_panel(), config)
+    out = _run(_panel(), c, _state.get("spend"), today, None, "", progress)
+    if out.get("ok"):
+        out["summary"] = explain.summary(out, c)
+        out["summary"]["notes"].insert(0, lookback.NOTE)
+    out["commitment"] = c
+    out["lookback_note"] = lookback.NOTE
+    return _clean(out)
+
+
+# ---- Household tests (§20) ----
+
+def household_size(config: dict) -> dict:
+    """What a household test can see before it runs (§20.4). config: households, baseline_rate (or weekly_rate and
+    weeks), optional reach, reached_rate, control_share, alpha, power. Returns one sizing, and the table over the
+    usual control shares."""
+    rate = config.get("baseline_rate")
+    if rate is None:
+        rate = audience.window_rate(float(config["weekly_rate"]), float(config.get("weeks", 4)))
+    args = (float(config["households"]), float(rate), config.get("reach") or None, config.get("reached_rate") or None,
+            float(config.get("alpha", 0.10)), float(config.get("power", 0.80)))
+    share = float(config.get("control_share", 0.20))
+    return _clean({"chosen": audience.size(args[0], share, *args[1:]), "table": audience.sizing_table(*args),
+                   "baseline_rate": rate})
+
+
+def household_commitment(config: dict, tool: dict, created_at: str) -> dict:
+    """The locked part of a household-test plan (§20.6). The caller fingerprints it like any plan."""
+    return _clean(audience.commitment(config, tool, created_at))
+
+
+def household_load(level: str, files: dict, window: dict | None = None) -> dict:
+    """Load household-test data at one of three levels (SCHEMA.md §8) and keep it for household_read.
+
+    level "summary": files = {summary}. "households": files = {households}. "logs": files = {exposures, purchases,
+    assignment?}, and window = {start, end, ads_end} (the plan's test_start, cooldown_end and test_end)."""
+    w = window or {}
+    if level == "summary":
+        data, issues = audience.load_summary(files["summary"])
+    elif level == "households":
+        data, issues = audience.load_households(files["households"])
+    elif level == "logs":
+        data, issues = audience.load_logs(files["exposures"], files["purchases"], files.get("assignment"),
+                                          w.get("start"), w.get("end"), w.get("ads_end"))
+    else:
+        raise ValueError("level must be 'summary', 'households' or 'logs'")
+    _state["household"] = data
+    counts = None
+    if data is not None:
+        counts = {v: {g: arm.to_dict() for g, arm in data.arms[(v, audience.EVERYONE)].items()} for v in audience.VIEWS if data.has(v)}
+    return _clean({"ok": data is not None, "issues": [i.to_dict() for i in issues], "level": level, "counts": counts,
+                   "segments": data.segments("reached" if data.has("reached") else "all") if data else []})
+
+
+def household_read(commitment: dict | None = None, options: dict | None = None) -> dict:
+    """Read a household test (§20). options: design, control_share (used with no plan), spend, attributed, today,
+    plan_ok. Adds `summary`: the answer in plain words."""
+    if _state.get("household") is None:
+        raise RuntimeError("Load the household-test data first.")
+    o = options or {}
+    out = audience.read(_state["household"], commitment, design=o.get("design"), control_share=o.get("control_share"),
+                        spend=o.get("spend"), attributed=o.get("attributed"), today=o.get("today"), plan_ok=o.get("plan_ok"))
+    if out.get("ok"):
+        out["summary"] = audience_report.answer(out, commitment)
+    return out
+
+
+def household_plan_markdown(commitment: dict, fingerprint: str = "") -> str:
+    """The locked household-test plan in plain words (§20.6)."""
+    return audience_report.plan_markdown(commitment, fingerprint)
+
+
+def household_plan_html(commitment: dict, fingerprint: str = "") -> str:
+    return audience_report.plan_html(commitment, fingerprint)
+
+
+def household_markdown(result: dict, commitment: dict | None = None, title: str | None = None) -> str:
+    return audience_report.markdown(result, commitment, title)
+
+
+def household_html(result: dict, commitment: dict | None = None, title: str | None = None) -> str:
+    """The household-test report as one HTML file that works offline and sends no data."""
+    return audience_report.html(result, commitment, title)

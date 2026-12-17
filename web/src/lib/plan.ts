@@ -108,15 +108,54 @@ export type Commitment = {
   data_fingerprint: { kpi_history_sha256: string; rows: number; geos: number; first_date: string; last_date: string };
 };
 
+/** METHODOLOGY.md §21: what the test changes in its markets. "launch" (no field in the plan): the ads run in the test
+ *  markets and nowhere else. Every other kind: the control markets keep their usual ads, and a cell's budget is the
+ *  planned change in spend. */
+export type Change = "launch" | "heavy_up" | "cut" | "pause" | "other";
+export const CHANGES: Change[] = ["launch", "heavy_up", "cut", "pause", "other"];
+export const isLowerSpend = (change: Change | undefined) => change === "cut" || change === "pause";
+
+/** Geo cells only (§21). usual_spend: by cell id, the spend that the cell's markets get during the test with no test.
+ *  max_drop (cut, pause): the largest drop in sales that the business accepts, as a share. */
+export type Intervention = { type: Exclude<Change, "launch">; usual_spend?: Record<string, number>; max_drop?: number };
+
 /** METHODOLOGY.md §13: a national holdout's control is the holdout; its one cell is every other market,
  *  or (§13.7) several cells split those markets between vendors. */
 export type Design =
-  | { type: "geo_cells" }
+  | { type: "geo_cells"; intervention?: Intervention }
   | { type: "national_holdout"; ads_before_test: "off" | "always_on" }
   // §14: half A = the cell's markets, half B = the control list; schedule = which half has the ads in each block
   | { type: "crossover"; block_days: number; washout_days: number; schedule: string; planning_half_life: number };
 
 export const isHoldout = (c: Pick<Commitment, "design">) => c.design?.type === "national_holdout";
+
+/** What the plan's test changes in its markets (§21); "launch" for every plan without the field. */
+export const changeKind = (c: Pick<Commitment, "design">): Change =>
+  (c.design?.type === "geo_cells" && c.design.intervention?.type) || "launch";
+
+/** The words for each kind of change, as the command line says them (skill/fosit/scripts/fosit_cli.py, CHANGE_NAMES). */
+export const CHANGE_NAMES: Record<Change, string> = {
+  launch: "the ads run in the test markets only",
+  heavy_up: "more spend in the test markets",
+  cut: "less spend in the test markets",
+  pause: "no ads in the test markets",
+  other: "a new targeting, creative or frequency in the test markets",
+};
+
+/** What a cell's budget means in a test that changes the spend (§21.2). */
+export const CHANGE_BUDGET: Record<Exclude<Change, "launch">, string> = {
+  heavy_up: "the extra spend on top of the usual spend",
+  cut: "the spend that the test markets lose",
+  pause: "the usual spend of the test markets, which stops",
+  other: "the spend on the new approach",
+};
+
+/** Notes that the command line prints for a plan that changes the spend (skill/fosit/scripts/fosit_cli.py, cmd_lock). */
+export const NO_LIMIT_NOTE = "Without a limit, the test cannot say that the lower spend is safe. It can only say that it found no drop of the size it was built to see.";
+export const NO_USUAL_NOTE = "FOSIT cannot work out the change in spend, so the report will show no cost figures.";
+
+/** §21.2: the usual spend of each market set when only the national amount is known: shared out by share of sales. */
+export const usualByShare = (national: number, shares: number[]) => shares.map((share) => Math.round(national * share * 100) / 100);
 
 /** Geo cells: how the plan uses its control markets when it builds a twin (METHODOLOGY §4.6). The words finish
  *  "... control markets, " in the plan PDF, the report and the Read page. */
@@ -191,6 +230,9 @@ export type PlanInputs = {
   fitPeriod?: "day" | "week";       // from the search; locked so Read judges fit the same way
   donorScale?: "cell_level" | null; // from the search; locked so Read builds the twin the plan was sized with (§4.6)
   designType?: Design;              // default geo_cells
+  /** §21, geo cells only: what the test changes. usualBySet: index = market-set index (a market set keeps its usual
+   *  spend when the coin flip moves it to another cell). maxDrop: a share, for cut and pause. */
+  intervention?: { type: Change; usualBySet?: (number | null)[] | null; maxDrop?: number | null };
   designRank: number;
   candidatesSearched: number;
   excluded: Record<string, string>;
@@ -306,6 +348,20 @@ export function buildCommitment(p: PlanInputs): Commitment {
     vendor_targeting_confirmed: cells.map((cell) => ({ cell_id: cell.id, confirmed: true as const })),
     data_fingerprint: p.dataFingerprint,
   };
+  // §21: what changes in the test markets; absent = the ads run there only. Same fields and rounding as the command line.
+  const change = p.intervention?.type ?? "launch";
+  if (change !== "launch" && c.design?.type === "geo_cells") {
+    const iv: Intervention = { type: change };
+    const usual = p.intervention?.usualBySet;
+    if (usual?.some((u) => u != null && u > 0)) {
+      iv.usual_spend = Object.fromEntries(cells.flatMap((cell, k) => {
+        const u = usual[order.indexOf(k)];
+        return u != null && u > 0 ? [[cell.id, round(u, 2)]] : [];
+      }));
+    }
+    if (p.intervention?.maxDrop && isLowerSpend(change)) iv.max_drop = round(p.intervention.maxDrop, 4);
+    c.design = { type: "geo_cells", intervention: iv };
+  }
   if (p.advertiserLabel.trim()) c.advertiser_label = p.advertiserLabel.trim();
   if (!Object.keys(p.excluded).length) delete c.excluded.reasons;
   return c;
@@ -341,6 +397,14 @@ export function validateCommitment(c: Commitment): string[] {
     if (x.schedule.length * x.block_days !== days) problems.push("The crossover schedule must cover the test exactly, block by block.");
     if (x.schedule.split("A").length - 1 !== x.schedule.length / 2) problems.push("Each half must have the ads in half the blocks.");
   }
+  const iv = c.design?.type === "geo_cells" ? c.design.intervention : undefined;
+  if (iv) {
+    if (iv.max_drop != null && (!isLowerSpend(iv.type) || !(iv.max_drop > 0 && iv.max_drop < 1)))
+      problems.push("The largest acceptable drop is for a test that lowers the spend, and it must be between 0% and 100%.");
+    const ids = new Set(c.cells.map((cell) => cell.id));
+    for (const [id, amount] of Object.entries(iv.usual_spend ?? {}))
+      if (!ids.has(id) || !(amount > 0)) problems.push(`Usual spend: ${id} must be a cell of the plan, with an amount above zero.`);
+  }
   const walk = (v: unknown, path: string) => {
     if (typeof v === "number" && v !== 0 && !Number.isInteger(v) && (Math.abs(v) < 1e-4 || Math.abs(v) >= 1e15))
       problems.push(`${path}: number out of the hash-safe range.`);
@@ -350,7 +414,8 @@ export function validateCommitment(c: Commitment): string[] {
   return problems;
 }
 
-export async function hashCommitment(c: Commitment): Promise<string> {
+/** SHA-256 of the RFC 8785 canonical form. A household-test commitment (core/fosit/audience.py) hashes the same way. */
+export async function hashCommitment(c: Commitment | Record<string, unknown>): Promise<string> {
   return sha256Hex(canonicalize(c as unknown as Json));
 }
 
@@ -375,3 +440,20 @@ export async function verifyPlan(plan: LockedPlan, anchorHash?: string) {
     matchesAnchor: anchorHash ? recomputed === anchorHash.replace(/\s+/g, "").toLowerCase() : null,
   };
 }
+
+/** The plan check of the Read screen. matchesAnchor: null when the person pasted no fingerprint (under 8 characters is
+ * not one). A fingerprint of fewer than 64 characters is compared as a short code: the start of the full one. */
+export type PlanCheck = { recomputed: string; selfConsistent: boolean; matchesAnchor: boolean | null; shortOnly: boolean };
+
+export async function checkPlan(plan: LockedPlan, fingerprint: string): Promise<PlanCheck> {
+  const a = fingerprint.replace(/\s+/g, "").toLowerCase();
+  const recomputed = await hashCommitment(plan.commitment);
+  const shortOnly = a.length >= 8 && a.length < 64;
+  return { recomputed, selfConsistent: recomputed === plan.hash.value, shortOnly,
+    matchesAnchor: a.length >= 64 ? recomputed === a : shortOnly ? recomputed.startsWith(a) : null };
+}
+
+/** What the engine gets as `plan_ok`, decided before the read as the command line does (cmd_read). false: the plan
+ * file was edited after it was locked, or it does not match the pasted fingerprint; every result is then a direction
+ * at most (METHODOLOGY §19.1). true: it matches (a short code counts). null: no fingerprint was pasted. */
+export const planOk = (v: Pick<PlanCheck, "selfConsistent" | "matchesAnchor">): boolean | null => (!v.selfConsistent ? false : v.matchesAnchor);

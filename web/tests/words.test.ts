@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { DESIGNS, GOALS, PLAN_LEVELS, anatomySteps, chanceWords, defaultLabel, designInfo, exampleSegments, goalOf, isDefaultLabel, nice, snap, tech } from "../src/lib/words";
+import { CHANGE_CHOICES, CHANGE_NOTE, DESIGNS, GOALS, PLAN_LEVELS, anatomySteps, chanceWords, defaultLabel, designInfo, exampleSegments, goalOf, isDefaultLabel, nice, snap, tech } from "../src/lib/words";
+import { CHANGES, CHANGE_BUDGET, CHANGE_NAMES, NO_LIMIT_NOTE, NO_USUAL_NOTE } from "../src/lib/plan";
 import { GLOSSARY } from "../src/lib/glossary";
 import { detectableValue, powerAtValue } from "../src/plan/StepFind";
 import { initialState, withCells, withTemplate, type Template } from "../src/plan/state";
@@ -18,12 +19,16 @@ describe("plain words of the Plan screens", () => {
       ...Object.values(PLAN_LEVELS),
       ...TEMPLATES.flatMap((t) => (["short", "long"] as const).flatMap((l) => [1, 2].flatMap((n) => anatomySteps(t, n, l).flatMap((s) => [s.t, s.x, s.m])))),
       ...[0, 0.03, 0.2, 0.6, 0.9].map((p) => chanceWords(p).text),
+      ...CHANGE_CHOICES.flatMap((c) => [c.title, c.text]), CHANGE_NOTE, NO_LIMIT_NOTE, NO_USUAL_NOTE,
+      ...CHANGES.flatMap((c) => [1, 2].flatMap((n) => anatomySteps("single", n, "short", c).flatMap((s) => [s.t, s.x, s.m]))),
     ];
     for (const text of texts) for (const s of sentences(text)) expect(words(s), s).toBeLessThanOrEqual(25);
   });
 
   it("uses no test-design terms in what a newcomer reads first", () => {
     const first = [...GOALS.flatMap((g) => [g.title, g.text]), ...DESIGNS.flatMap((d) => [d.title, d.text, d.good]),
+      ...CHANGE_CHOICES.flatMap((c) => [c.title, c.text]), CHANGE_NOTE,
+      ...CHANGES.flatMap((c) => anatomySteps("two_vendor", 2, "short", c).flatMap((s) => [s.t, s.x, s.m])),
       ...TEMPLATES.flatMap((t) => anatomySteps(t, 2).flatMap((s) => [s.t, s.x, s.m]))].join(" ");
     for (const term of [/\bcells?\b/i, /\bMDE\b/, /\biCPA\b/, /\biROAS\b/, /\bcontrol\b/i, /synthetic/i, /crossover/i, /\bholdout\b/i, /incremental/i, /\blift\b/i, /\bpower\b/i, /p-value/i, /permutation/i])
       expect(first).not.toMatch(term);
@@ -65,6 +70,31 @@ describe("test types", () => {
     for (const t of TEMPLATES) expect(anatomySteps(t, designInfo(t).cells)).toHaveLength(5);
     expect(anatomySteps("crossover", 1, "long")[1].x).toContain("4 weeks");
     expect(anatomySteps("crossover", 1, "short")[2].x).toContain("3 days");
+  });
+});
+
+// METHODOLOGY §21: a test that changes the spend. The ads run everywhere, and the other markets keep their usual ads.
+describe("what the test changes", () => {
+  it("offers the five kinds of change, in the order of the command line, with the same words", () => {
+    expect(CHANGE_CHOICES.map((c) => c.id)).toEqual(CHANGES);
+    expect(CHANGES).toEqual(["launch", "heavy_up", "cut", "pause", "other"]);
+    expect(CHANGE_NAMES.cut).toBe("less spend in the test markets");
+    expect(CHANGE_BUDGET.pause).toBe("the usual spend of the test markets, which stops");
+  });
+
+  it("never says that the other markets get no ads when they keep their usual ads", () => {
+    for (const c of CHANGES.filter((x) => x !== "launch")) {
+      for (const n of [1, 2]) {
+        const text = anatomySteps("single", n, "short", c).map((s) => `${s.x} ${s.m}`).join(" ");
+        expect(text, c).toContain("keep their usual ads");
+        expect(text, c).not.toMatch(/no test ads|without the ads/);
+      }
+      expect(exampleSegments("single", [], c).map((s) => s.label)).toEqual(["Campaign", "Usual ads"]);
+    }
+    expect(exampleSegments("single", [], "launch").map((s) => s.label)).toEqual(["Campaign", "No test ads"]);
+    expect(anatomySteps("single", 1, "short", "cut")[4].x).toBe("The gap is the sales that the lower spend lost.");
+    // a test type with no usual ads in the other markets keeps its own story
+    expect(anatomySteps("national_holdout", 1, "short", "cut")).toEqual(anatomySteps("national_holdout", 1));
   });
 });
 

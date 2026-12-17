@@ -1,0 +1,5 @@
+group,segment,households,buyers,reached_households,reached_buyers
+test,Loyal customers,160000,6080,64000,3200
+control,Loyal customers,40000,1488,16000,768
+test,New to brand,480000,7200,192000,5760
+control,New to brand,120000,840,48000,480

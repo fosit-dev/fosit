@@ -1,0 +1,280 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fosit:schema:household_plan:1.0",
+  "title": "FOSIT locked plan for a household test",
+  "description": "Pre-registered plan of a household holdout or a ghost-bidding test (METHODOLOGY.md \u00a720). Only `commitment` is hashed (SHA-256 over RFC 8785 canonical JSON), as for a plan with markets. See docs/PREREGISTRATION.md.",
+  "type": "object",
+  "required": [
+    "fosit_plan_version",
+    "commitment",
+    "hash"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "fosit_plan_version": {
+      "const": "1.0"
+    },
+    "commitment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "tool",
+        "created_at",
+        "test_name",
+        "currency",
+        "design",
+        "kpi",
+        "dates",
+        "segments",
+        "method",
+        "decision",
+        "vendor_blocking_confirmed"
+      ],
+      "properties": {
+        "tool": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "name",
+            "version",
+            "core_sha256"
+          ],
+          "properties": {
+            "name": {
+              "const": "FOSIT"
+            },
+            "version": {
+              "type": "string"
+            },
+            "core_sha256": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          }
+        },
+        "created_at": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        },
+        "test_name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "advertiser_label": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "currency": {
+          "type": "string",
+          "pattern": "^[A-Z]{3}$"
+        },
+        "design": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "unit",
+            "assignment",
+            "control_share",
+            "primary_view"
+          ],
+          "properties": {
+            "type": {
+              "enum": [
+                "household_holdout",
+                "ghost_bidding"
+              ]
+            },
+            "unit": {
+              "const": "household"
+            },
+            "assignment": {
+              "const": "random",
+              "description": "The vendor puts each household in a group at random, one time, before the first ad."
+            },
+            "control_share": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "exclusiveMaximum": 1,
+              "description": "Share of households that get no ads."
+            },
+            "primary_view": {
+              "enum": [
+                "all",
+                "reached"
+              ],
+              "description": "The comparison that gives the verdict. all: every household in the two groups (holdout). reached: households with an ad opportunity, a real ad in the test group and a ghost ad in the control group (ghost bidding, \u00a720.3)."
+            }
+          }
+        },
+        "kpi": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "primary",
+            "secondary"
+          ],
+          "properties": {
+            "primary": {
+              "const": "buyers",
+              "description": "Households that buy at least one time in the window."
+            },
+            "secondary": {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "revenue"
+                ]
+              }
+            }
+          }
+        },
+        "dates": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "test_start",
+            "test_end",
+            "cooldown_end"
+          ],
+          "description": "Ads run from test_start to test_end. Purchases count from test_start to cooldown_end.",
+          "properties": {
+            "test_start": {
+              "type": "string",
+              "format": "date"
+            },
+            "test_end": {
+              "type": "string",
+              "format": "date"
+            },
+            "cooldown_end": {
+              "type": "string",
+              "format": "date"
+            }
+          }
+        },
+        "segments": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Segments named before the test. A segment that is not here is a direction at most (\u00a720.8)."
+        },
+        "method": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "estimator",
+            "interval",
+            "alpha",
+            "report_levels"
+          ],
+          "properties": {
+            "estimator": {
+              "const": "two_group_rates"
+            },
+            "interval": {
+              "const": "newcombe_wilson"
+            },
+            "alpha": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 0.2
+            },
+            "report_levels": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              }
+            }
+          }
+        },
+        "decision": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "meaningful_effect_basis"
+          ],
+          "properties": {
+            "meaningful_effect_basis": {
+              "enum": [
+                "planned_mde",
+                "min_lift",
+                "target_icpa"
+              ]
+            },
+            "planned_mde_lift": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "The lift that the test was sized to see (\u00a720.4), locked so it cannot be set after the results."
+            },
+            "min_lift": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "The smallest lift that matters to the business."
+            },
+            "target_icpa": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "The highest cost per extra buyer that pays off."
+            }
+          }
+        },
+        "sizing": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "households",
+            "baseline_rate"
+          ],
+          "description": "The numbers the test was sized with (\u00a720.4).",
+          "properties": {
+            "households": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "baseline_rate": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "exclusiveMaximum": 1
+            },
+            "reach": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 1
+            }
+          }
+        },
+        "vendor_blocking_confirmed": {
+          "const": true
+        }
+      }
+    },
+    "hash": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "algorithm",
+        "canonicalization",
+        "value"
+      ],
+      "properties": {
+        "algorithm": {
+          "const": "SHA-256"
+        },
+        "canonicalization": {
+          "const": "RFC8785"
+        },
+        "value": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      }
+    },
+    "appendix": {
+      "type": "object",
+      "description": "Not hashed. Sizing diagnostics; safe to delete."
+    }
+  }
+}

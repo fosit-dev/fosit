@@ -5,8 +5,8 @@ import { MARGIN, PAGE_H, PAGE_W, WIDTH, Writer } from "./pdf";
 import { pretty } from "./dates";
 import { money, num, pct } from "./format";
 import { groupHash, shortCode } from "./hash";
-import type { Check, ReadResult } from "../read/types";
-import { VERDICT, impactLabels, h2hLabel, cellSentence, h2hSentence, h2hValue, icpaText, levelKey, primaryH2H, rangeText } from "../read/text";
+import type { CellResult, Check, ReadResult } from "../read/types";
+import { VERDICT, answerBadge, answerFor, gradeFor, impactLabels, h2hLabel, cellSentence, h2hSentence, h2hValue, icpaText, levelKey, primaryH2H, rangeText, simpleCheckWords, spendLine } from "../read/text";
 
 type Args = {
   plan: LockedPlan; result: ReadResult; checks: Check[]; mismatch: boolean; recomputed: string;
@@ -63,9 +63,13 @@ export function reportPdf({ plan, result: r, checks, mismatch, recomputed, shock
   if (r.summary) {   // the answer first, in plain words (core/fosit/explain.py)
     w.heading("The answer");
     for (const a of r.summary.cells) {
-      w.para(latin(`[${VERDICT[a.verdict].label}] ${a.headline}`), { size: 11, bold: true });
+      w.para(latin(`[${answerBadge(a).label}] ${a.headline}`), { size: 11, bold: true });
       w.para(latin(a.detail), { size: 10 });
       if (a.action) w.para(latin(`What to do: ${a.action}`), { size: 10 });
+      // METHODOLOGY §19: the grade stands next to every answer, so a direction is never read as proof
+      const ev = gradeFor(r, a.id);
+      if (ev) w.para(latin(`Evidence: ${ev.label}${a.detail.includes(ev.sentence) ? "" : `. ${ev.sentence}`}`), { size: 10 });
+      if (a.note) w.para(latin(a.note), { size: 9.5 });
     }
     if (r.summary.head_to_head) {
       w.para(latin(`${r.summary.head_to_head.headline} ${r.summary.head_to_head.detail}`), { size: 10.5, bold: true });
@@ -81,7 +85,8 @@ export function reportPdf({ plan, result: r, checks, mismatch, recomputed, shock
   }
 
   w.heading(r.summary ? "In numbers" : "Bottom line");
-  for (const cell of r.cells) w.para(latin(`[${VERDICT[cell.verdict].label}] ${cellSentence(cell, r, cur)}`), { size: 10.5 });
+  const badge = (cell: CellResult) => { const a = answerFor(r, cell.id); return a ? answerBadge(a).label : VERDICT[cell.verdict].label; };
+  for (const cell of r.cells) w.para(latin(`[${badge(cell)}] ${cellSentence(cell, r, cur)}`), { size: 10.5 });
   for (const h of r.head_to_head.filter((x) => x.kpi === r.primary_kpi)) {
     const p = primaryH2H(h, r);
     if (p) w.para(latin(`Head-to-head: ${h2hSentence(h, p[0], p[1], r, cur)}`), { size: 10.5 });
@@ -93,8 +98,10 @@ export function reportPdf({ plan, result: r, checks, mismatch, recomputed, shock
   if (shocks.answer === "changed") w.para(latin(`Reported change during the test: ${shocks.note}`), { size: 9.5 });
 
   for (const cell of r.cells) {
-    w.heading(latin(`${cell.label}: ${VERDICT[cell.verdict].label}`));
-    w.para(latin(`${cell.n_geos} markets. Spend ${money(cell.spend, cur)} of ${money(cell.budget, cur)} planned. ${cell.verdict_reason}`), { size: 9.5 });
+    const grade = gradeFor(r, cell.id);
+    w.heading(latin(`${cell.label}: ${badge(cell)}${grade ? ` (evidence: ${grade.label})` : ""}`));
+    const line = spendLine(cell, cur);
+    w.para(latin(`${cell.n_geos} markets. ${line[0].toUpperCase()}${line.slice(1)}. ${cell.verdict_reason}`), { size: 9.5 });
     const m = cell.kpis[r.primary_kpi];
     chart(w, m.series.dates, m.series.observed, m.series.counterfactual, m.series.n_pre, m.series.test_days, m.series.role === "holdout", m.series.role === "crossover");
     for (const [kpi, km] of Object.entries(cell.kpis)) {
@@ -108,6 +115,11 @@ export function reportPdf({ plan, result: r, checks, mismatch, recomputed, shock
         w.row("iCPA", latin(`${t.value} (${ranges("icpa", (x) => money(x, cur))})`));
       }
       if (kpi === "revenue" && km.spend) w.row("iROAS", latin(`${km.iroas?.toFixed(2) ?? "-"} (${ranges("iroas", (x) => (x == null ? "-" : x.toFixed(2)))})`));
+      if (km.cut && (r.change === "cut" || r.change === "pause")) {      // §21.3: read as a drop
+        w.row(`Drop in ${kpi}`, latin(`${unit(km.cut.lost)} (${r.levels.map((l) => `${pct(l, 0)}: ${rangeText(km.cut!.intervals[String(l)]?.lost, unit)}`).join("; ")})`));
+        if (km.cut.saved_per_lost) w.row("Spend saved per lost order", latin(`${money(km.cut.saved_per_lost, cur)} (${r.levels.map((l) => `${pct(l, 0)}: ${rangeText(km.cut!.intervals[String(l)]?.saved_per_lost, (x) => money(x, cur))}`).join("; ")})`));
+      }
+      if (km.simple_check) w.row(`Simple check (${kpi})`, latin(`before and after, against control: ${unit(km.simple_check.incremental)} (${pct(km.simple_check.lift)}); ${simpleCheckWords(km.simple_check.inside_range)}`));
       w.row(`p-value (${kpi})`, `${km.p_value.toFixed(3)}; pre-period fit error ${pct(km.pre_fit_nrmse)}${km.pre_fit_limit ? ` (limit ${pct(km.pre_fit_limit)})` : ""}`);
     }
   }

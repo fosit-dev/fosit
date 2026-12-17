@@ -15,7 +15,9 @@ const DEMOS: { id: Template; label: string }[] = [
 ];
 
 /** Screen 0: why this exists (docs/UX_FLOW.md). Skippable: every CTA works from here. */
-export function Why({ onPlan, onRead }: { onPlan: (sample: boolean) => void; onRead: () => void }) {
+export function Why({ onFind, onPlan, onRead, onHousehold, onLookback }: {
+  onFind: () => void; onPlan: (sample: boolean) => void; onRead: () => void; onHousehold: () => void; onLookback: () => void;
+}) {
   const [demo, setDemo] = useState<Template>("two_vendor");
   return (
     <article>
@@ -25,11 +27,16 @@ export function Why({ onPlan, onRead }: { onPlan: (sample: boolean) => void; onR
         and it runs entirely in your browser.
       </p>
       <div className="hero-cta">
-        <button className="btn-primary" onClick={() => onPlan(false)}>Plan a test</button>
+        <button className="btn-primary" onClick={onFind}>Find your test</button>
+        <button onClick={() => onPlan(false)}>Plan a test</button>
         <button onClick={onRead}>I already have a locked plan → Read results</button>
         <button className="btn-ghost" onClick={() => onPlan(true)}>Try it with sample data</button>
       </div>
-      <p className="tiny" style={{ marginTop: 10 }}>Never ran a test like this? FOSIT explains each step in plain words, with pictures. You do not need statistics.</p>
+      <p className="tiny" style={{ marginTop: 10 }}>Not sure which test fits? Answer a few short questions, and FOSIT shows the test for your business.
+        Never ran a test like this? FOSIT explains each step in plain words, with pictures. You do not need statistics.</p>
+      <p className="tiny">Other ways to start:{" "}
+        <button type="button" className="link-btn" onClick={onHousehold}>a test with households</button>{" · "}
+        <button type="button" className="link-btn" onClick={onLookback}>look back at a campaign that already ran</button></p>
       <ConsultCallout />
 
       <section className="card" style={{ marginTop: 28 }} aria-labelledby="story">

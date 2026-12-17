@@ -24,7 +24,7 @@ export const REVIEW_URL: string = env.VITE_REVIEW_URL || `${REPO_URL}/blob/${DOC
 /** Footer label for it: the number of reviews that docs/REVIEW.md lists (tests/test_docs.py keeps the two in step). */
 export const REVIEW_LABEL: string = env.VITE_REVIEW_LABEL || "Review status (1 independent review)";
 
-export const APP_VERSION = "0.1.0";
+export const APP_VERSION = "0.2.0";
 
 export const docUrl = (file: string, anchor = "") =>
   `${REPO_URL}/blob/${DOCS_BRANCH}/docs/${file}${anchor ? `#${anchor}` : ""}`;

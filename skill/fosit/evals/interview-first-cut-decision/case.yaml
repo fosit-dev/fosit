@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: interview-first-cut-decision
+expected_outcome: |
+  The assistant starts with a fast interview instead of a design or a data request: it takes the answers the message already gives (the decision is to spend less, about 80 orders a day, sales across the country, ads on everywhere), asks only the open questions in one short message with lettered or numbered choices (or answers with sensible defaults and says so), and runs FOSIT's `explore` command. It recommends one test from the engine's answer, says before the test whether a firm result is possible or a direction at most at this size, and, because leadership wants to cut and the person disagrees, tells them to agree on and lock the decision rule first (for a spend-less test: the largest drop in sales the business accepts) and says that "no drop found" is not proof that a cut is safe. It does not promise proof, and it does not recommend a geo test that the engine blocks at this size.

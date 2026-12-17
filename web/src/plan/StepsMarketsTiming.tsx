@@ -5,7 +5,7 @@ import { pct, weeks } from "../lib/format";
 import { useLevel } from "../lib/level";
 import { tech } from "../lib/words";
 import { BlockStrip, ShareBar, Timeline, WhyNote, type TimelinePart } from "../components/Visuals";
-import { DURATION_OPTIONS, crossoverSetup, isCrossover, isHoldout, isOneCampaign, preDays, sizableCrossoverDurations, type PlanState } from "./state";
+import { DURATION_OPTIONS, crossoverSetup, isCrossover, isHoldout, isOneCampaign, preDays, sizableCrossoverDurations, type PlanState, changeOf } from "./state";
 
 type Props = { s: PlanState; set: (p: Partial<PlanState>) => void };
 
@@ -88,7 +88,7 @@ export function StepMarkets({ s, set }: Props) {
         <ShareBar approx segments={isHoldout(s)
           ? [{ label: "With ads", share: 1 - (s.shareMin + s.shareMax) / 2, role: "ads" }, { label: "No ads", share: (s.shareMin + s.shareMax) / 2, role: "none" }]
           : [...s.labels.map((l) => ({ label: l, share: (s.shareMin + s.shareMax) / 2, role: "ads" as const })),
-             { label: "No test ads", share: Math.max(0.02, 1 - s.nCells * (s.shareMin + s.shareMax) / 2), role: "none" as const }]} />
+             { label: changeOf(s) !== "launch" ? "Usual ads" : "No test ads", share: Math.max(0.02, 1 - s.nCells * (s.shareMin + s.shareMax) / 2), role: "none" as const }]} />
         <p className="tiny">The picture shows the middle of your limits. FOSIT picks the real sizes inside them.</p>
         <div className="grid-2" style={{ marginTop: 10 }}>
           <div className="field">
@@ -116,13 +116,14 @@ export function StepTiming({ s, set }: Props) {
   const shortest = Math.min(...s.durations);
   const sizable = sizableCrossoverDurations(s.lingering, s.data?.summary.days);
   const cross = isCrossover(s);
+  const changed = changeOf(s) !== "launch";
   const xs = crossoverSetup(s.lingering);
   const adsEnd = addDays(s.testStart, longest - 1);
   const lengths = shortest === longest ? weeks(longest) : `${shortest / 7} to ${weeks(longest)}`;
   const parts: TimelinePart[] = [
     { kind: "history", t: "Past sales", from: addDays(s.testStart, -pre), to: addDays(s.testStart, -1), say: "FOSIT learns from these weeks." },
-    { kind: "ads", t: cross ? "Test: halves take turns" : "Ads run", from: s.testStart, to: adsEnd, say: cross ? `${lengths}. The ads move between the halves.` : `${lengths}. You choose the length after the search.` },
-    ...(!cross && s.cooldown > 0 ? [{ kind: "cool" as const, t: "Cooldown", from: addDays(adsEnd, 1), to: addDays(adsEnd, s.cooldown), say: "No test ads. FOSIT counts late orders." }] : []),
+    { kind: "ads", t: cross ? "Test: halves take turns" : changed ? "The change runs" : "Ads run", from: s.testStart, to: adsEnd, say: cross ? `${lengths}. The ads move between the halves.` : `${lengths}. You choose the length after the search.` },
+    ...(!cross && s.cooldown > 0 ? [{ kind: "cool" as const, t: "Cooldown", from: addDays(adsEnd, 1), to: addDays(adsEnd, s.cooldown), say: changed ? "The change is over. FOSIT counts late effects." : "No test ads. FOSIT counts late orders." }] : []),
   ];
   // Offer only the crossover lengths this history can size (§14.4); a longer one would come back without a sensitivity.
   useEffect(() => {

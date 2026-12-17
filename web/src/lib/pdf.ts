@@ -2,7 +2,7 @@
 // One document for the advertiser and every vendor: what was agreed, and how to check it later.
 
 import { jsPDF } from "jspdf";
-import { controlScaleText, fadeHalfLife, fadeSentence, isCrossoverPlan, isHoldout, scheduleRows, type LockedPlan } from "./plan";
+import { CHANGE_NAMES, changeKind, controlScaleText, fadeHalfLife, fadeSentence, isCrossoverPlan, isHoldout, scheduleRows, type LockedPlan } from "./plan";
 import { groupHash, shortCode } from "./hash";
 import { pretty, daysBetween } from "./dates";
 import { likelyRange, money, pct, weeks } from "./format";
@@ -88,6 +88,9 @@ export function planPdf(plan: LockedPlan, names: Names, includeAppendix: boolean
   const cooldownDays = daysBetween(d.test_end, d.cooldown_end);
   const holdout = isHoldout(c);
   const cross = isCrossoverPlan(c);
+  // METHODOLOGY §21: a test that changes the spend; the control markets keep their usual ads
+  const change = changeKind(c);
+  const iv = c.design?.type === "geo_cells" ? c.design.intervention : undefined;
 
   w.doc.setFont("helvetica", "bold").setFontSize(20).setTextColor(20, 30, 60).text("Locked test plan", MARGIN, w.y + 6);
   w.y += 26;
@@ -110,11 +113,14 @@ export function planPdf(plan: LockedPlan, names: Names, includeAppendix: boolean
 
   w.heading("What we agreed");
   w.row("Measure", `${c.kpi.primary} (primary)${c.kpi.secondary.length ? `; ${c.kpi.secondary.join(", ")} (secondary)` : ""}, daily`);
-  w.row("Test (ads on)", `${pretty(d.test_start)} – ${pretty(d.test_end)} (${weeks(testDays)})`);
-  w.row("Cooldown (ads off)", `until ${pretty(d.cooldown_end)} (${cooldownDays} days, still measured)`);
+  if (iv) w.row("What changes", `${CHANGE_NAMES[change]}. The control markets keep their usual ads.`);
+  if (iv?.max_drop) w.row("Largest drop accepted", `${pct(iv.max_drop)} of sales`);
+  if (iv?.usual_spend) w.row("Usual spend with no test", c.cells.map((cell) => `${cell.label} ${money(iv.usual_spend?.[cell.id] ?? null, c.currency)}`).join(", "));
+  w.row(iv ? "Test (the change runs)" : "Test (ads on)", `${pretty(d.test_start)} – ${pretty(d.test_end)} (${weeks(testDays)})`);
+  w.row(iv ? "Cooldown (no change)" : "Cooldown (ads off)", `until ${pretty(d.cooldown_end)} (${cooldownDays} days, still measured)`);
   w.row("History used", `${pretty(d.pre_start)} – ${pretty(d.pre_end)} (${weeks(daysBetween(d.pre_start, d.pre_end) + 1)})`);
   w.row("Geography", `${c.geo.unit === "cbsa" ? "US metro and micro areas (Census CBSAs)" : c.geo.unit === "state" ? "US states" : "Custom markets"} — ${c.geo.mapping_name}`);
-  w.row("Total budget", money(c.cells.reduce((s, x) => s + x.budget, 0), c.currency));
+  w.row(iv ? "Planned change in spend" : "Total budget", money(c.cells.reduce((s, x) => s + x.budget, 0), c.currency));
 
   if (cross) {
     w.heading("Schedule: which half has the ads (drawn at random before launch)");
@@ -138,11 +144,11 @@ export function planPdf(plan: LockedPlan, names: Names, includeAppendix: boolean
     }
   } else {
     for (const cell of c.cells) {
-      w.heading(`${cell.label} — ${cell.geo_ids.length} markets, budget ${money(cell.budget, c.currency)}`);
-      w.para(`Run ads ONLY in these markets (${cell.id}):`, { size: 9.5, bold: true });
+      w.heading(`${cell.label} — ${cell.geo_ids.length} markets, ${iv ? "planned change in spend" : "budget"} ${money(cell.budget, c.currency)}`);
+      w.para(iv ? `Make the change ONLY in these markets (${cell.id}):` : `Run ads ONLY in these markets (${cell.id}):`, { size: 9.5, bold: true });
       w.para(geoList(cell.geo_ids, names), { size: 9 });
     }
-    w.heading(`Control — ${c.control.geo_ids.length} markets with NO test ads from any vendor`);
+    w.heading(iv ? `Control — ${c.control.geo_ids.length} markets that keep their usual ads, with no change` : `Control — ${c.control.geo_ids.length} markets with NO test ads from any vendor`);
     w.para(geoList(c.control.geo_ids, names), { size: 8 });
   }
   if (c.excluded.geo_ids.length) {

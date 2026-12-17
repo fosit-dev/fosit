@@ -3,6 +3,7 @@
 // (extra sales, twin, range, held-out markets). The technical name of an idea shows only at the Full level,
 // or inside the ⓘ of the thing the person selected. tests/words.test.ts checks the sentence lengths.
 import type { Level } from "./level";
+import type { Change } from "./plan";
 import type { Template } from "../plan/state";
 
 /** What the person wants to find out. It decides which test types are offered. */
@@ -36,6 +37,17 @@ export const DESIGNS: DesignInfo[] = [
     good: "Good for a small business: a few hundred orders a day or less.", technical: "Geo crossover" },
 ];
 
+/** What the test changes in its markets (METHODOLOGY §21). Only a test in a few markets asks this. */
+export const CHANGE_CHOICES: { id: Change; title: string; text: string; technical: string }[] = [
+  { id: "launch", title: "New ads", text: "The ads run in the test markets only. No other market gets them.", technical: "Launch" },
+  { id: "heavy_up", title: "More spend", text: "The ads run everywhere. The test markets get more spend.", technical: "Heavy-up" },
+  { id: "cut", title: "Less spend", text: "The ads run everywhere. The test markets get less spend.", technical: "Spend cut" },
+  { id: "pause", title: "A pause", text: "The ads run everywhere. In the test markets, they stop during the test.", technical: "Pause (go dark)" },
+  { id: "other", title: "A new approach", text: "The ads run everywhere. The test markets get a new targeting, creative or frequency.", technical: "Other change" },
+];
+/** Said once under the choice, for every change but new ads. */
+export const CHANGE_NOTE = "The other markets keep their usual ads. The test measures the change. It does not measure all of your ads.";
+
 export const designInfo = (t: Template) => DESIGNS.find((d) => d.id === t)!;
 export const goalOf = (t: Template): Goal => designInfo(t).goal;
 
@@ -59,14 +71,14 @@ export const PLAN_LEVELS: Record<Level, string> = {
 export type Segment = { label: string; share: number; role: "ads" | "none" | "half"; n?: number };
 
 /** Example sizes for the picture of a test type, before FOSIT has seen any sales. */
-export function exampleSegments(t: Template, labels: string[]): Segment[] {
+export function exampleSegments(t: Template, labels: string[], change: Change = "launch"): Segment[] {
   const name = (i: number) => labels[i]?.trim() || defaultLabel(t, i);
   if (t === "crossover") return [{ label: "Half A", share: 0.5, role: "half" }, { label: "Half B", share: 0.5, role: "half" }];
   if (t === "national_holdout") return [{ label: `${name(0)}: ads`, share: 0.85, role: "ads" }, { label: "No ads", share: 0.15, role: "none" }];
   const n = labels.length || designInfo(t).cells;
   if (t === "vendor_split") return [...Array.from({ length: n }, (_, i): Segment => ({ label: name(i), share: 0.8 / n, role: "ads" })), { label: "No CTV", share: 0.2, role: "none" }];
   const each = n <= 2 ? 0.1 : 0.08;
-  return [...Array.from({ length: n }, (_, i): Segment => ({ label: name(i), share: each, role: "ads" })), { label: "No test ads", share: 1 - n * each, role: "none" }];
+  return [...Array.from({ length: n }, (_, i): Segment => ({ label: name(i), share: each, role: "ads" })), { label: change === "launch" ? "No test ads" : "Usual ads", share: 1 - n * each, role: "none" }];
 }
 
 // ------------------------------------------------------------------ how each test works
@@ -79,7 +91,7 @@ const RANGE = "Each number comes with a range. If the range includes zero, the t
 
 /** The five steps of a test type, in the present tense (the plan is not locked yet). The reports tell the same
  * story in the past tense (core/fosit/templates/page.html). */
-export function anatomySteps(t: Template, nCells: number, lingering: "short" | "long" = "short"): AnatomyStep[] {
+export function anatomySteps(t: Template, nCells: number, lingering: "short" | "long" = "short", change: Change = "launch"): AnatomyStep[] {
   if (t === "crossover") {
     const long = lingering === "long";
     return [
@@ -104,6 +116,21 @@ export function anatomySteps(t: Template, nCells: number, lingering: "short" | "
     ];
   }
   const many = nCells > 1;
+  if (change !== "launch") {      // §21: the ads run everywhere; the test markets get a change, and the others keep their usual ads
+    const does = { heavy_up: "The test markets get more spend.", cut: "The test markets get less spend.",
+      pause: "The ads stop in the test markets.", other: "The test markets get the new approach." }[change];
+    const gap = { heavy_up: "The gap is the extra sales that the extra spend caused.", cut: "The gap is the sales that the lower spend lost.",
+      pause: "The gap is the sales that the pause lost.", other: "The gap is the extra sales that the new approach caused." }[change];
+    return [
+      { icon: "map", t: "Split the markets", x: many ? "FOSIT gives each vendor its own group of markets. The other markets keep their usual ads." : "FOSIT picks a small group of markets for the change. The other markets keep their usual ads.",
+        m: "FOSIT tries thousands of random splits. It keeps the splits where the groups are alike in sales, trend and size." },
+      { icon: "tv", t: "Make the change", x: does, m: "The other markets keep their usual ads. Your other marketing continues the same in all markets." },
+      { icon: "twin", t: "Build a twin", x: many ? "For each vendor, FOSIT mixes markets with the usual ads into a twin." : "FOSIT mixes markets with the usual ads into a twin of the test markets.",
+        m: "Before the test, the twin's sales move like the test markets. FOSIT fixes the mix before the test starts." },
+      { icon: "compare", t: "Compare", x: "During the test, FOSIT compares the real sales with the twin.", m: "The twin shows the sales with the usual ads. Season, weather and news change both lines in the same way." },
+      { icon: "gap", t: "Count the gap", x: gap, m: RANGE },
+    ];
+  }
   return [
     { icon: "map", t: "Split the markets", x: many ? "FOSIT gives each vendor its own group of markets. The other markets get no test ads." : "FOSIT picks a small group of markets for the ads. The other markets get no test ads.",
       m: "FOSIT tries thousands of random splits. It keeps the splits where the groups are alike in sales, trend and size." },

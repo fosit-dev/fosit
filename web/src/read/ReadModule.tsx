@@ -8,7 +8,7 @@ import { diffPlans, type Change } from "../lib/diff";
 import { downloadBlob, downloadText, slug } from "../lib/download";
 import { money, num } from "../lib/format";
 import { groupHash, sha256Hex, shortCode } from "../lib/hash";
-import { isHoldout, verifyPlan, type LockedPlan } from "../lib/plan";
+import { CHANGE_NAMES, changeKind, checkPlan, isHoldout, planOk, type LockedPlan, type PlanCheck } from "../lib/plan";
 import { useLevel } from "../lib/level";
 import { callPython } from "../worker/client";
 import type { Progress } from "../worker/protocol";
@@ -16,7 +16,7 @@ import { ReadResults } from "./ReadResults";
 import type { Check, ReadResult } from "./types";
 
 type Loaded = { fileName: string; sha256: string; ok: boolean; issues: Issue[]; summary?: Record<string, unknown> | null };
-type Verify = { recomputed: string; selfConsistent: boolean; matchesAnchor: boolean | null; shortOnly: boolean };
+type Verify = PlanCheck;
 type Shocks = { answer: "unanswered" | "none" | "changed"; note: string };
 
 async function readFile(file: File): Promise<{ text: string; sha256: string }> {
@@ -24,13 +24,7 @@ async function readFile(file: File): Promise<{ text: string; sha256: string }> {
   return { text: new TextDecoder().decode(bytes), sha256: await sha256Hex(bytes) };
 }
 
-async function verify(plan: LockedPlan, anchor: string): Promise<Verify> {
-  const a = anchor.replace(/\s+/g, "").toLowerCase();
-  const v = await verifyPlan(plan, a.length === 64 ? a : undefined);
-  const shortOnly = a.length === 8;
-  return { recomputed: v.recomputed, selfConsistent: v.selfConsistent, shortOnly,
-    matchesAnchor: a.length === 64 ? v.matchesAnchor : shortOnly ? v.recomputed.startsWith(a) : null };
-}
+const verify = checkPlan;
 
 function planCheck(v: Verify | null, changes: Change[]): Check {
   if (!v) return { id: "plan_match", title: "Plan match", status: "warn", detail: "Load the locked plan." };
@@ -38,12 +32,13 @@ function planCheck(v: Verify | null, changes: Change[]): Check {
   if (v.matchesAnchor === false) return { id: "plan_match", title: "Plan match", status: "fail",
     detail: `This plan's fingerprint doesn't match the one you pasted.${changes.length ? ` ${changes.length} field(s) differ from the original.` : " Load the original plan to see what changed."}` };
   if (v.matchesAnchor === null) return { id: "plan_match", title: "Plan match", status: "warn", detail: "Paste the fingerprint from your pre-launch email to complete this check." };
-  if (v.shortOnly) return { id: "plan_match", title: "Plan match", status: "warn", detail: "Matches the 8-character short code. Paste the full 64-character fingerprint for a check that can't be faked." };
+  if (v.shortOnly) return { id: "plan_match", title: "Plan match", status: "warn", detail: "Matches the short code. Paste the full 64-character fingerprint for a check that can't be faked." };
   return { id: "plan_match", title: "Plan match", status: "pass", detail: "The plan is exactly the one fingerprinted before launch." };
 }
 
 /** `initialPlan`: the plan just locked in this session (Plan → "Go to Read results"), so nobody has to reload it. */
-export function ReadModule({ initialPlan }: { initialPlan?: LockedPlan | null } = {}) {
+export function ReadModule({ initialPlan, onHousehold, onLookback }: { initialPlan?: LockedPlan | null; onHousehold?: () => void; onLookback?: () => void } = {}) {
+  const [householdPlan, setHouseholdPlan] = useState(false);
   const [plan, setPlan] = useState<LockedPlan | null>(initialPlan ?? null);
   const [planName, setPlanName] = useState(initialPlan ? "the plan you just locked" : "");
   const [fromSession] = useState(!!initialPlan);
@@ -56,17 +51,33 @@ export function ReadModule({ initialPlan }: { initialPlan?: LockedPlan | null } 
   const [spend, setSpend] = useState<Loaded | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [result, setResult] = useState<ReadResult | null>(null);
+  const [readOk, setReadOk] = useState<boolean | null>(null);           // the plan_ok that the read on screen was made with
+  const [stale, setStale] = useState(false);
   const [progress, setProgress] = useState<Progress | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [shocks, setShocks] = useState<Shocks>({ answer: "unanswered", note: "" });
   const [isExample, setIsExample] = useState(false);
   const { level } = useLevel();
 
-  useEffect(() => { if (plan) verify(plan, anchor).then(setV); }, [plan, anchor]);
+  useEffect(() => {
+    let live = true;
+    if (plan) verify(plan, anchor).then((x) => { if (live) setV(x); });
+    return () => { live = false; };
+  }, [plan, anchor]);
 
-  const reset = () => { setResult(null); setShocks({ answer: "unanswered", note: "" }); setError(null); };
+  const reset = () => { setResult(null); setStale(false); setShocks({ answer: "unanswered", note: "" }); setError(null); };
+
+  // The plan check is part of the read: the engine caps every result when the plan does not match. So when the
+  // fingerprint changes the check after a read, that read is gone, and the person runs the analysis again.
+  useEffect(() => {
+    if (result && v && planOk(v) !== readOk) { setResult(null); setStale(true); }
+  }, [v, result, readOk]);
 
   const acceptPlan = (p: LockedPlan, name: string) => {
+    // A household-test plan (METHODOLOGY §20) has its own screen: its data are households, not markets.
+    const unit = (p?.commitment?.design as { unit?: string } | undefined)?.unit;
+    setHouseholdPlan(unit === "household");
+    if (unit === "household") throw new Error("This is the plan of a test with households. Read it on the household screen.");
     if (p?.fosit_plan_version !== "1.0" || !p.commitment || !p.hash?.value) throw new Error("This doesn't look like a FOSIT plan file (*.fosit-plan.json).");
     setPlan(p); setPlanName(name); setPlanError(null); setKpi(null); setSpend(null); setChanges([]); reset();
   };
@@ -129,9 +140,13 @@ export function ReadModule({ initialPlan }: { initialPlan?: LockedPlan | null } 
     reset();
     setBusy("Running the analysis…");
     try {
-      const out = await callPython<ReadResult>("run_read", { commitment: plan!.commitment, plan_hash: v!.recomputed, today: todayUtc(), appendix: plan!.appendix ?? null }, setProgress);
+      // decide the plan match before the read, from the plan and the fingerprint as they are now
+      const now = await verify(plan!, anchor);
+      const ok = planOk(now);
+      setV(now);
+      const out = await callPython<ReadResult>("run_read", { commitment: plan!.commitment, plan_hash: now.recomputed, today: todayUtc(), appendix: plan!.appendix ?? null, plan_ok: ok }, setProgress);
       if (!out.ok) setError((out.errors ?? []).join(" "));
-      else setResult(out);
+      else { setReadOk(ok); setResult(out); }
     } catch (e) { setError(`The analysis failed: ${e instanceof Error ? e.message : String(e)}`); }
     finally { setBusy(null); setProgress(null); }
   };
@@ -148,6 +163,7 @@ export function ReadModule({ initialPlan }: { initialPlan?: LockedPlan | null } 
 
   const mismatch = v ? !v.selfConsistent || v.matchesAnchor === false : false;
   const c = plan?.commitment;
+  const change = c ? changeKind(c) : "launch";
   const canRun = plan && kpi?.ok && !busy;
 
   const analysisConfig = async () => {
@@ -182,7 +198,13 @@ export function ReadModule({ initialPlan }: { initialPlan?: LockedPlan | null } 
           <button type="button" className="btn-ghost" onClick={() => loadExample("vendor_split")} disabled={!!busy}>Try the vendor-split example (synthetic)</button>
           <button type="button" className="btn-ghost" onClick={() => loadExample("crossover_small")} disabled={!!busy}>Try the small-business example (synthetic)</button>
         </div>
-        {planError && <div className="callout err">{planError}</div>}
+        {planError && <div className="callout err">{planError}{householdPlan && onHousehold && <> <button type="button" className="link-btn" onClick={onHousehold}>Open the household screen</button></>}</div>}
+        {!plan && (onHousehold || onLookback) && (
+          <p className="small muted" style={{ marginBottom: 0 }}>
+            {onHousehold && <>A test with households? <button type="button" className="link-btn" onClick={onHousehold}>Read a household test</button>. </>}
+            {onLookback && <>No plan, and the campaign already ran in some markets? <button type="button" className="link-btn" onClick={onLookback}>Look back</button>. It gives a direction at most.</>}
+          </p>
+        )}
         {plan && c && (
           <div style={{ marginTop: 14 }}>
             <p><strong>{c.test_name}</strong>{c.advertiser_label ? ` · ${c.advertiser_label}` : ""} <span className="muted small">({planName})</span></p>
@@ -192,8 +214,10 @@ export function ReadModule({ initialPlan }: { initialPlan?: LockedPlan | null } 
               ? `Vendors split the country · ${c.cells.map((x) => `${x.label}: ${x.geo_ids.length} markets, ${money(x.budget, c.currency)}`).join(" · ")} · ${c.control.geo_ids.length} markets held out (no CTV)`
               : isHoldout(c)
               ? `National holdout · ${c.cells[0].label}: ${c.cells[0].geo_ids.length} markets with ads, ${money(c.cells[0].budget, c.currency)} · ${c.control.geo_ids.length} markets held out`
+              : change !== "launch"
+              ? `What changes: ${CHANGE_NAMES[change]} · ${c.cells.map((x) => `${x.label}: ${x.geo_ids.length} markets, planned change in spend ${money(x.budget, c.currency)}`).join(" · ")} · ${c.control.geo_ids.length} control markets keep their usual ads`
               : `${c.cells.map((x) => `${x.label}: ${x.geo_ids.length} markets, ${money(x.budget, c.currency)}`).join(" · ")} · ${c.control.geo_ids.length} control markets`}</p>
-            <p className="small">Ads {pretty(c.dates.test_start)} – {pretty(c.dates.test_end)}, cooldown to {pretty(c.dates.cooldown_end)}. Primary goal: {c.kpi.primary}.</p>
+            <p className="small">{change !== "launch" ? "The change runs" : "Ads"} {pretty(c.dates.test_start)} – {pretty(c.dates.test_end)}, cooldown to {pretty(c.dates.cooldown_end)}. Primary goal: {c.kpi.primary}.</p>
             <div className="field" style={{ marginTop: 10 }}>
               <label htmlFor="anchor">Paste the fingerprint from your pre-launch email<InfoTip term="planMatch" /></label>
               <input id="anchor" type="text" value={anchor} onChange={(e) => setAnchor(e.target.value)} placeholder="64 characters (spaces are fine)" spellCheck={false} />
@@ -233,7 +257,9 @@ export function ReadModule({ initialPlan }: { initialPlan?: LockedPlan | null } 
             </div>
             <div>
               <h3>Spend & delivery</h3>
-              <p className="small muted">date, cell, geo_id, impressions, spend: one file with every vendor's rows. Optional, but without it there's no iCPA, iROAS or leakage check.</p>
+              <p className="small muted">{change !== "launch"
+                ? "date, cell, geo_id, impressions, spend: the spend in the test markets during the test. Optional, but without it FOSIT cannot work out the change in spend."
+                : "date, cell, geo_id, impressions, spend: one file with every vendor's rows. Optional, but without it there's no iCPA, iROAS or leakage check."}</p>
               <label className="btn">Choose spend file
                 <input type="file" accept=".csv,text/csv" className="sr-only" data-testid="spend-file" disabled={!!busy}
                   onChange={async (e) => { const f = e.target.files?.[0]; if (f) { const { text, sha256 } = await readFile(f); await loadSpendText(text, f.name, sha256); } e.target.value = ""; }} />
@@ -247,6 +273,7 @@ export function ReadModule({ initialPlan }: { initialPlan?: LockedPlan | null } 
             {busy && <span className="muted small" aria-live="polite">⏳ {busy}{progress ? ` (${progress.done}/${progress.total})` : ""}</span>}
           </div>
           {error && <div className="callout err">{error}</div>}
+          {stale && !busy && <div className="callout warn" data-testid="read-stale">The plan check changed after the analysis ran. Run the analysis again: the plan check is part of the result.</div>}
         </section>
       )}
 
@@ -283,7 +310,7 @@ export function ReadModule({ initialPlan }: { initialPlan?: LockedPlan | null } 
                 <p className="small muted">The interactive report is one HTML file. It works offline and sends no data. Send it to people who did not run the test: it opens at the detail level you chose ({level}), and they can change it.</p>
                 <div className="row">
                   <button className="btn-primary" data-testid="report-html" onClick={async () => {
-                    const html = await callPython<string>("results_html", { plan, result, names, checks, level, plan_ok: !mismatch });
+                    const html = await callPython<string>("results_html", { plan, result, names, checks, level, plan_ok: readOk });
                     downloadText(html, `${slug(c!.test_name)}-report.html`, "text/html");
                   }}>Download interactive report (HTML)</button>
                   <button onClick={async () => {

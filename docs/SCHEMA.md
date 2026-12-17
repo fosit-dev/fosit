@@ -1,6 +1,6 @@
 # FOSIT Data Schemas
 
-**Status:** implemented in FOSIT 0.1.0 (pre-release); one independent review so far ([REVIEW.md](REVIEW.md)).
+**Status:** implemented in FOSIT 0.2.0 (pre-release); one independent review so far ([REVIEW.md](REVIEW.md)).
 
 > **In plain English:** FOSIT needs at most three simple spreadsheets (CSV files): your sales by market and day, what each vendor spent and where, and (optionally) your own market list. Everything is checked in your browser. If something's wrong, we tell you exactly which row and how to fix it.
 
@@ -141,6 +141,7 @@ Structure:
 - `pre_start < pre_end < test_start ≤ test_end ≤ cooldown_end`. Pre-period < 56 days ⚠️.
 - `design.type` is `crossover` for the small-advertiser design ([METHODOLOGY §14](METHODOLOGY.md#14-geo-crossover-for-small-advertisers)): one cell (half A), `control.geo_ids` is half B, and `design.block_days`, `design.washout_days` and `design.schedule` (one `A`/`B` per block, each half in half the blocks) are required; `cooldown_end` equals `test_end`, and the method is `crossover_twfe` with `randomization` inference.
 - `design.type` is `geo_cells` (default when absent) or `national_holdout` ([METHODOLOGY §13](METHODOLOGY.md#13-national-holdout)). A national holdout has one or more cells: with one, the cell is every market with the campaign; with several, vendors split those markets ([METHODOLOGY §13.7](METHODOLOGY.md#137-several-vendors-split-the-country)). Its `control.geo_ids` are the holdout markets, and `design.ads_before_test` (`off` or `always_on`) is required.
+- `design.intervention` (geo cells only, optional) says that the test changes the spend or the approach in the cells' markets while the control markets keep their usual ads ([METHODOLOGY §21](METHODOLOGY.md#21-tests-that-change-the-spend-more-less-a-pause-a-new-approach)): `type` is `heavy_up`, `cut`, `pause` or `other`; `usual_spend` (cell id → amount) is what each cell's markets would get during the test with no test; `max_drop` (a share, for `cut` and `pause`) is the largest drop in sales that the business accepts. Each cell's `budget` is then the planned change in spend. A plan without the field is a launch and reads as before.
 - Cell `geo_ids`, `control.geo_ids`, and `excluded.geo_ids` are pairwise **disjoint**.
 - All geo lists sorted ascending (code-point order), so the canonical form is unique.
 - Every number in `commitment` is an integer or a decimal with absolute value in [0.0001, 1e15), so standard JSON libraries reproduce the RFC 8785 hash ([PREREGISTRATION.md](PREREGISTRATION.md)).
@@ -159,3 +160,47 @@ Structure:
 - **Results CSV:** [`schema/results.table.json`](../schema/results.table.json). Long format, one row per (cell or head-to-head pair) × KPI × metric, with 90%/95% bounds. Empty bounds mean unbounded or not defined, and the `note` column explains which. Every row carries `plan_hash` and a `method_ref` anchor into METHODOLOGY.md.
 - **Analysis config:** `*.fosit-analysis.json`. The locked plan + SHA-256 of every input file + FOSIT version + all run parameters, so anyone with the same files can reproduce the report bit-for-bit.
 - **Report PDF:** generated in the browser. Contains every honesty check, every verdict, and the plan hash on every page.
+
+## 8. Household tests
+
+A household holdout or a ghost-bidding test ([METHODOLOGY §20](METHODOLOGY.md#20-household-tests-random-holdout-and-ghost-bidding)) has its own plan and its own data. The data comes at one of three levels of detail. All three give the same numbers; use the simplest one that the vendor can give. Household IDs can be hashed: FOSIT only needs them to be the same in every file.
+
+**The plan: `*.fosit-plan.json`.** Spec: [`schema/household_plan.schema.json`](../schema/household_plan.schema.json). The same envelope as §6 (`commitment`, `hash`, `appendix`), hashed the same way. `commitment.design` has `type` (`household_holdout` or `ghost_bidding`), `unit: "household"`, `assignment: "random"`, `control_share` and `primary_view` (`all`: every household in the two groups; `reached`: households with an ad opportunity). It also locks the dates, the segments named before the test, α, the meaningful effect (`decision`) and the sizing.
+
+### 8.1 Counts for each group: `groups.csv`
+
+Spec: [`schema/household_summary.table.json`](../schema/household_summary.table.json). One row for each group, or for each group and segment.
+
+| Column | Required | Meaning |
+|---|---|---|
+| `group` | ✓ | `test` (or `ads`, `treatment`, `exposed`) or `control` (or `holdout`, `ghost`, `no_ads`) |
+| `segment` | | An audience or another split that was set before the test |
+| `households` | ✓ | All households in the group |
+| `buyers` | ✓ | Households that bought at least one time in the window |
+| `revenue` | | Revenue of the group in the window |
+| `reached_households`, `reached_buyers`, `reached_revenue` | ghost bidding | The same for households with an ad opportunity: a real ad in the test group, a ghost ad in the control group |
+| `saw_real_ads` | | Control households that got a real ad by mistake |
+
+```csv
+group,households,buyers,revenue,reached_households,reached_buyers
+test,320000,6890,551200,96100,2310
+control,80000,1650,132000,24050,500
+```
+
+❌ a missing group, `buyers` above `households`, `reached_households` above `households`, a repeated group (and segment).
+
+### 8.2 One row for each household: `households.csv`
+
+Spec: [`schema/household_rows.table.json`](../schema/household_rows.table.json). Columns: `household_id` ✓, `group` ✓, one of `orders` / `buyer` / `revenue` ✓, and optional `segment`, `revenue`, `reached` (1 if the household had an ad opportunity), `saw_ad` (1 if a real ad was shown). With revenue for each household, extra revenue gets a range of its own. ❌ a repeated `household_id`, an unknown group.
+
+### 8.3 Logs: `exposures.csv`, `purchases.csv`, and optionally `assignment.csv`
+
+Specs: [`exposure_log`](../schema/exposure_log.table.json), [`purchase_log`](../schema/purchase_log.table.json), [`household_assignment`](../schema/household_assignment.table.json).
+
+- **Exposure log:** `household_id`, `date` (or `timestamp`), `type` (`ad` or `ghost`; a `group` column also works). One row for each impression or ghost impression, or for each household and day.
+- **Purchase log:** `household_id`, `date`, optional `revenue`. One row for each purchase that is matched to a household.
+- **Assignment** (optional): `household_id`, `group`, optional `segment`, for every household in the test, also those with no ad opportunity. With it FOSIT also compares the whole groups; without it, only households with an ad opportunity.
+
+Exposures count from the plan's `test_start` to `test_end`, purchases to `cooldown_end`. In the comparison of households with an ad opportunity, a purchase counts from the day of the household's first opportunity. ⚠️ a household with both real ads and ghost ads is left out, and the report says how many.
+
+**Outputs.** The results CSV has the same columns as §7 (`scope` is `all_households`, `households_with_ad_opportunity`, `segment` or `money`; for a segment the `group` column has its name), and the report is one HTML file with no script.
